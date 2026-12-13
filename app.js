@@ -681,8 +681,10 @@ async function schoolBook() {
   const T = $('#aTermSel').value, list = allEx.filter(e => (e.term || '') === T).sort((a, b) => (a.grade - b.grade) || (a.ownerName || '').localeCompare(b.ownerName || '', 'th'));
   const wb = XLSX.utils.book_new(), S = [[`สรุปผลการตรวจข้อสอบ โรงเรียนปัญญาวุธ ภาคเรียน ${T}`], [], ['ครูผู้สอน', 'ชื่อการสอบ', 'รหัสวิชา', 'วิชา', 'ชั้น', 'นักเรียน', 'ตรวจแล้ว', 'ยังไม่ตรวจ', 'เฉลี่ย', 'สูงสุด', 'ต่ำสุด', 'คะแนนเต็ม', 'แผ่นงาน']];
   const used = new Set(['สรุป']);
-  for (const ex of list) {
-    const rs = await api.listResultsAdmin(ex.id), s = examSheets(ex, rs), tot = s.done.map(r => r.total);
+  const timeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
+  const all = await Promise.all(list.map(ex => timeout(api.listResultsAdmin(ex.id), 20000)));
+  for (const [ix, ex] of list.entries()) {
+    const rs = all[ix], s = examSheets(ex, rs), tot = s.done.map(r => r.total);
     let nm = safeName(`ม${ex.grade} ${ex.code || ex.subject} ${ex.title}`).slice(0, 28).trim() || 'ชุด'; let k = 2; const base = nm; while (used.has(nm)) nm = (base.slice(0, 25) + ' ' + k++); used.add(nm);
     XLSX.utils.book_append_sheet(wb, s.s1, nm);
     S.push([ex.ownerName, ex.title, ex.code, ex.subject, 'ม.' + ex.grade, s.rows.length, s.done.length, s.rows.length - s.done.length, tot.length ? +(tot.reduce((a, b) => a + b, 0) / tot.length).toFixed(2) : '', tot.length ? Math.max(...tot) : '', tot.length ? Math.min(...tot) : '', ex.n * ex.pts + (ex.essayMax || 0), nm]);
@@ -692,10 +694,27 @@ async function schoolBook() {
   wb.SheetNames.unshift(wb.SheetNames.pop());
   return toFile(wb, safeName(`คะแนนทั้งโรงเรียน ภาคเรียน ${T.replace('/', '-')}`) + '.xlsx');
 }
+// iPhone only allows share/download straight after a tap, so: tap 1 builds the file, tap 2 hands it over
+let schoolFile = null;
 async function schoolExport(doShare) {
-  if (!XL()) return; const b = doShare ? $('#aShare') : $('#aXls'), t = b.textContent; b.disabled = true; b.textContent = 'กำลังรวมคะแนน…';
-  try { const f = await schoolBook(); doShare ? await share(f, 'คะแนนทั้งโรงเรียน') : download(f); } catch (e) { console.error(e); msg('สร้างไฟล์ไม่สำเร็จ'); }
-  b.disabled = false; b.textContent = t;
+  if (!XL()) return;
+  const b = doShare ? $('#aShare') : $('#aXls'), label = doShare ? 'แชร์ไฟล์' : 'Excel คะแนนทั้งโรงเรียน';
+  if (schoolFile && Date.now() - schoolFile.at < 120000 && schoolFile.term === $('#aTermSel').value) {
+    const f = schoolFile.file; schoolFile = null;
+    $('#aXls').textContent = 'Excel คะแนนทั้งโรงเรียน'; $('#aShare').textContent = 'แชร์ไฟล์';
+    if (doShare) share(f, 'คะแนนทั้งโรงเรียน'); else download(f);
+    return;
+  }
+  $('#aXls').disabled = $('#aShare').disabled = true; b.textContent = 'กำลังรวมคะแนน…';
+  try {
+    schoolFile = { file: await schoolBook(), at: Date.now(), term: $('#aTermSel').value };
+    $('#aXls').textContent = 'ไฟล์พร้อมแล้ว · แตะเพื่อดาวน์โหลด'; $('#aShare').textContent = 'ไฟล์พร้อมแล้ว · แตะเพื่อแชร์';
+    msg('รวมคะแนนเสร็จแล้ว แตะปุ่มอีกครั้งเพื่อดาวน์โหลดหรือแชร์', 4000);
+  } catch (e) {
+    console.error(e); schoolFile = null; b.textContent = label;
+    msg(e && e.message === 'timeout' ? 'อินเทอร์เน็ตช้า รวมคะแนนไม่ทัน ลองอีกครั้ง' : 'สร้างไฟล์ไม่สำเร็จ ลองอีกครั้ง', 4000);
+  }
+  $('#aXls').disabled = $('#aShare').disabled = false;
 }
 $('#aXls').addEventListener('click', () => schoolExport(false));
 $('#aShare').addEventListener('click', () => schoolExport(true));
