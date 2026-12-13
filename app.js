@@ -17,7 +17,9 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 
 const api = window.__MOCK_API__ || (await import('./fb.js')).api;
 
-let me = null, cfg = null, isAdmin = false, myName = '';
+let me = null, cfg = null, isAdmin = false, isOwner = false, myName = '';
+const MAX_EXTRA_ADMINS = 4; // ผู้ดูแลหลัก 1 + ผู้ดูแลเพิ่มอีกไม่เกิน 4 = รวมไม่เกิน 5 คน
+const adminsOf = () => (cfg && cfg.admins) || [];
 let rooms = [], exams = [], results = [], cur = null;
 
 function show(v) { ['#vLoad', '#vLogin', '#vSetup', '#vDenied', '#vApp'].forEach(s => $(s).classList.toggle('hide', s !== v)); }
@@ -44,7 +46,7 @@ async function start(u) {
   try {
     cfg = await api.getConfig();
     if (!cfg) { $('#sName').value = u.name || ''; show('#vSetup'); return; }
-    isAdmin = cfg.adminUid === u.uid;
+    isOwner = cfg.adminUid === u.uid; isAdmin = isOwner || adminsOf().includes(u.email);
     let allow = null;
     try { allow = await api.getAllow(u.email); } catch (e) { }
     if (!isAdmin && !allow) { $('#dEmail').textContent = u.email; show('#vDenied'); return; }
@@ -70,7 +72,7 @@ $('#bSetup').addEventListener('click', async () => {
 async function enterApp() {
   show('#vApp');
   $('#bMe').textContent = myName;
-  $('#meName').textContent = myName + (isAdmin ? ' · ผู้ดูแลระบบ' : '');
+  $('#meName').textContent = myName + (isOwner ? ' · ผู้ดูแลระบบหลัก' : isAdmin ? ' · ผู้ดูแลระบบ' : '');
   $('#meEmail').textContent = me.email;
   $('#navAdm').classList.toggle('hide', !isAdmin);
   $('#aTerm').value = cfg.term || '';
@@ -720,8 +722,30 @@ $('#aXls').addEventListener('click', () => schoolExport(false));
 $('#aShare').addEventListener('click', () => schoolExport(true));
 
 function renderAllow() {
-  $('#aList').innerHTML = allow.length ? allow.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'th')).map(a => `<div class="it"><div><b>${esc(a.name)}</b>${a.role === 'admin' ? ' <span class="pill">ผู้ดูแล</span>' : ''}<br><span class="mute">${esc(a.id)}</span></div>${a.role === 'admin' ? '' : `<button class="ghost aDel" data-e="${esc(a.id)}" style="color:var(--red);min-height:38px">ลบ</button>`}</div>`).join('') : '<p class="mute">กดโหลดใหม่เพื่อดูรายชื่อครู</p>';
+  const ad = adminsOf();
+  const role = a => a.id === cfg.adminEmail ? 'owner' : ad.includes(a.id) ? 'admin' : 'teacher';
+  const rank = { owner: 0, admin: 1, teacher: 2 };
+  $('#aAdmNote').textContent = `ผู้ดูแลระบบ ${1 + ad.length}/5 คน` + (isOwner ? ' · แตะ "ตั้งเป็นผู้ดูแล" เพื่อเพิ่ม' : ' · เฉพาะผู้ดูแลหลักเพิ่มหรือถอนผู้ดูแลได้');
+  $('#aList').innerHTML = allow.length ? allow.slice().sort((a, b) => (rank[role(a)] - rank[role(b)]) || (a.name || '').localeCompare(b.name || '', 'th')).map(a => {
+    const r = role(a);
+    const tag = r === 'owner' ? ' <span class="pill">ผู้ดูแลหลัก</span>' : r === 'admin' ? ' <span class="pill">ผู้ดูแล</span>' : '';
+    let btn = '';
+    if (r !== 'owner') {
+      if (isOwner) btn += r === 'admin' ? `<button class="ghost aAdm" data-e="${esc(a.id)}" data-v="0" style="min-height:38px;padding:0 10px">ถอนผู้ดูแล</button>` : `<button class="ghost aAdm" data-e="${esc(a.id)}" data-v="1" style="min-height:38px;padding:0 10px">ตั้งเป็นผู้ดูแล</button>`;
+      if (r === 'teacher' || isOwner) btn += `<button class="ghost aDel" data-e="${esc(a.id)}" style="color:var(--red);min-height:38px;padding:0 10px">ลบ</button>`;
+    }
+    return `<div class="it"><div><b>${esc(a.name)}</b>${tag}<br><span class="mute">${esc(a.id)}</span></div><div class="row" style="flex:none;gap:6px">${btn}</div></div>`;
+  }).join('') : '<p class="mute">กดโหลดใหม่เพื่อดูรายชื่อครู</p>';
 }
+$('#aList').addEventListener('click', async e => {
+  const b = e.target.closest('.aAdm'); if (!b || !isOwner) return;
+  const email = b.dataset.e, on = b.dataset.v === '1', ad = adminsOf().filter(x => x !== email);
+  if (on && ad.length >= MAX_EXTRA_ADMINS) { msg('มีผู้ดูแลระบบครบ 5 คนแล้ว ถอนคนเดิมออกก่อน', 4000); return; }
+  if (on) ad.push(email);
+  b.disabled = true;
+  try { await api.setConfig({ admins: ad }); cfg.admins = ad; renderAllow(); msg(on ? 'ตั้งเป็นผู้ดูแลระบบแล้ว' : 'ถอนสิทธิ์ผู้ดูแลแล้ว (ยังเป็นครูในระบบตามเดิม)'); }
+  catch (err) { console.error(err); msg('บันทึกไม่สำเร็จ ตรวจว่าวางกฎ Firestore ชุดใหม่แล้ว', 5000); b.disabled = false; }
+});
 $('#aAdd').addEventListener('click', async () => {
   const name = $('#aName').value.trim(), email = $('#aEmail').value.trim().toLowerCase();
   if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { msg('กรอกชื่อและอีเมลให้ถูกต้อง'); return; }
@@ -731,7 +755,7 @@ $('#aAdd').addEventListener('click', async () => {
 $('#aList').addEventListener('click', async e => {
   const b = e.target.closest('.aDel'); if (!b) return;
   if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'ยืนยันลบ'; b.style.background = 'var(--red)'; b.style.color = '#fff'; return; }
-  try { await api.delAllow(b.dataset.e); allow = allow.filter(a => a.id !== b.dataset.e); renderAllow(); msg('นำครูออกจากระบบแล้ว (คะแนนที่ตรวจไว้ยังอยู่)'); } catch (err) { msg('ลบไม่สำเร็จ'); }
+  try { if (adminsOf().includes(b.dataset.e)) { const ad = adminsOf().filter(x => x !== b.dataset.e); await api.setConfig({ admins: ad }); cfg.admins = ad; } await api.delAllow(b.dataset.e); allow = allow.filter(a => a.id !== b.dataset.e); renderAllow(); msg('นำครูออกจากระบบแล้ว (คะแนนที่ตรวจไว้ยังอยู่)'); } catch (err) { msg('ลบไม่สำเร็จ'); }
 });
 $('#aInvite').addEventListener('click', async () => {
   const t = `ชวนคุณครูใช้ระบบตรวจข้อสอบปัญญาวุธ\nเปิดลิงก์: ${SITE}?openExternalBrowser=1\nกด "เข้าสู่ระบบด้วย Gmail" ด้วย Gmail ที่แจ้งหัวหน้างานวัดผลไว้\nกระดาษคำตอบสำหรับพิมพ์: ${SITE}answer-sheet.pdf`;
