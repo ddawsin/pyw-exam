@@ -568,6 +568,15 @@ async function share(file, title) {
 const curResEx = () => exById($('#resEx').value);
 $('#xDl').addEventListener('click', () => { const ex = curResEx(); if (ex && XL()) download(toFile(examBook(ex), safeName('คะแนน ' + exLabel(ex)) + '.xlsx')); });
 $('#xShare').addEventListener('click', () => { const ex = curResEx(); if (ex && XL()) share(toFile(examBook(ex), safeName('คะแนน ' + exLabel(ex)) + '.xlsx'), exLabel(ex)); });
+$('#xSgs').addEventListener('click', async () => {
+  const ex = curResEx(); if (!ex) return;
+  const rs = roomsOf(ex), room = $('#resRoom').value || (rs.length === 1 ? rs[0].name : '');
+  if (!room) { msg('เลือกห้องก่อน (SGS กรอกทีละกลุ่ม/ห้อง)', 4000); $('#resRoom').focus(); return; }
+  const rows = buildRows(ex, room).filter(r => rs.some(x => x.name === r.room)).sort((a, b) => (+a.no || 0) - (+b.no || 0));
+  const txt = rows.map(r => r.res ? fmt(r.total) : '').join('\n');
+  try { await navigator.clipboard.writeText(txt); msg(`คัดลอกคะแนน ${room} ${rows.length} คน (เรียงตามเลขที่) แล้ว ไปแตะช่องแรกของคอลัมน์ใน SGS แล้ววาง`, 6000); }
+  catch (e) { msg('คัดลอกไม่ได้'); }
+});
 $('#xCopy').addEventListener('click', async () => {
   const ex = curResEx(); if (!ex) return;
   const room = $('#resRoom').value, rows = buildRows(ex, room);
