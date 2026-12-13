@@ -574,7 +574,7 @@ $('#xSgs').addEventListener('click', () => {
   if (!room) { msg('เลือกห้องก่อน (SGS กรอกทีละกลุ่ม/ห้อง)', 4000); $('#resRoom').focus(); return; }
   const rows = buildRows(ex, room).sort((a, b) => (+a.no || 0) - (+b.no || 0));
   $('#sgsT').textContent = `${exLabel(ex)} · ${room}`;
-  $('#sgsL').innerHTML = rows.map(r => `<div class="sg${r.res ? '' : ' miss'}"><span class="no">${esc(r.no)}</span><span class="nm">${esc(r.name)}</span><b>${r.res ? fmt(r.total) : '–'}</b></div>`).join('');
+  $('#sgsL').innerHTML = rows.map(r => `<div class="sg${r.res ? '' : ' miss'}"><span class="no">${esc(r.no)}</span><span class="nm">${esc(r.name)}</span><b>${r.res ? fmt(r.total) : '<small style="font-size:13px;font-weight:500">เว้นว่าง</small>'}</b></div>`).join('');
   $('#sgs').classList.remove('hide'); document.body.style.overflow = 'hidden';
 });
 $('#sgsX').addEventListener('click', () => { $('#sgs').classList.add('hide'); document.body.style.overflow = ''; });
