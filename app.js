@@ -168,10 +168,11 @@ async function addFiles(fl, inp) {
 // common path for photos and live camera; returns 'saved' | 'review' | 'fail'
 function processRead(item, im, r) {
   item.im = im; item.r = r;
+  if (r.ok) keepThumb(item);
   if (!r.ok) { item.bad = true; item.st = r.reason === 'markers' ? 'ไม่เห็นสี่เหลี่ยมดำครบ 4 มุม' : 'อ่านทิศกระดาษไม่ได้'; return 'fail'; }
   item.ans = r.answers.slice(0, cur.n); item.sid = r.id;
   const s = STU[item.sid], old = results.find(x => x.sid === item.sid);
-  if (old && old.ans && old.ans.length === item.ans.length && old.ans.every((v, i) => v === item.ans[i])) { item.done = true; item.dup = true; item.im = null; item.st = `ซ้ำ · ตรวจไว้แล้ว ${fmt(old.mc + (old.essay || 0))} คะแนน`; return 'dup'; }
+  if (old && old.ans && old.ans.length === item.ans.length && old.ans.every((v, i) => v === item.ans[i])) { item.done = true; item.dup = true; item.st = `ซ้ำ · ตรวจไว้แล้ว ${fmt(old.mc + (old.essay || 0))} คะแนน`; return 'dup'; }
   const issues = [];
   if (!s) issues.push(item.sid.includes('?') ? 'อ่านเลขประจำตัวไม่ครบ' : 'ไม่พบเลขประจำตัวในรายชื่อ');
   else if (+s.grade !== +cur.grade) issues.push('นักเรียนไม่ใช่ชั้น ม.' + cur.grade);
@@ -189,7 +190,7 @@ function saveItem(it, sid, essay) {
   const rid = cur.id + '__' + sid;
   const rec = { examId: cur.id, owner: me.uid, term: cur.term || term(), sid, room: s.room, roomId: s.roomId || '', no: s.no, name: s.name, ans: it.ans, right: c, mc, essay, at: Date.now() };
   const i = results.findIndex(x => x.sid === sid); i >= 0 ? results[i] = { id: rid, ...rec } : results.push({ id: rid, ...rec });
-  it.done = true; it.sid = sid; it.st = `${s.room} เลขที่ ${s.no} · ${fmt(mc + (essay || 0))} คะแนน`; it.im = null;
+  it.done = true; it.sid = sid; it.essay = essay; it.st = `${s.room} เลขที่ ${s.no} · ${fmt(mc + (essay || 0))} คะแนน`; setTimeout(() => { if (it !== active) it.im = null; }, 800);
   api.putResult(rid, rec).catch(e => { console.error(e); msg('บันทึกไม่สำเร็จ ตรวจอินเทอร์เน็ต', 4000); });
   bumpStat();
   return { s, mc, c };
@@ -203,31 +204,47 @@ function bumpStat(ex = cur, rs = results) {
   bumpStat.t[ex.id] = setTimeout(() => api.patchExam(ex.id, { stat }).catch(() => { }), 1500);
 }
 function renderQueue() {
-  $('#queue').innerHTML = queue.map((q, i) => `<div class="qi"><span class="n">ใบที่ ${i + 1}${q.sid ? ' · ' + esc(q.sid) : ''}</span><span class="pill ${q.done ? 'g' : q.bad ? 'r' : 'o'}">${esc(q.done ? 'บันทึกแล้ว ' + q.st : q.st)}</span>${q.done ? '' : `<button class="ghost qdel" data-i="${i}" aria-label="ลบใบที่ ${i + 1}" style="color:var(--red);padding:0 12px;min-height:38px">ลบ</button>`}</div>`).join('');
+  $('#queue').innerHTML = queue.map((q, i) => `<div class="qi${q === active ? ' on' : ''}"><span class="n">ใบที่ ${i + 1}${q.sid ? ' · ' + esc(q.sid) : ''}<br><span class="pill ${q.done ? 'g' : q.bad ? 'r' : 'o'}">${esc(q.done ? 'บันทึกแล้ว ' + q.st : q.st)}</span></span>${q.r && q.r.ok && !q.dup ? `<button class="ghost qopen" data-i="${i}" style="padding:0 12px;min-height:40px">ดู/แก้</button>` : ''}${q.done ? '' : `<button class="ghost qdel" data-i="${i}" aria-label="ลบใบที่ ${i + 1}" style="color:var(--red);padding:0 12px;min-height:40px">ลบ</button>`}</div>`).join('');
 }
 $('#queue').addEventListener('click', e => {
+  const o = e.target.closest('.qopen');
+  if (o) { const it = queue[+o.dataset.i]; if (it) openItem(it); return; }
   const b = e.target.closest('.qdel'); if (!b) return;
   const it = queue[+b.dataset.i]; if (!it) return;
   queue.splice(+b.dataset.i, 1); if (active === it) active = null;
   renderQueue(); if (!active) nextReview();
 });
+function openItem(it) {
+  active = it; $('#review').classList.remove('hide'); showReview(it); renderQueue();
+  setTimeout(() => $('#review').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+}
+// keep a small JPEG of every sheet so saved ones can still be opened and checked
+function keepThumb(item) {
+  const cv = item.im && item.im.cv; if (!cv) return;
+  const k = Math.min(1, 1100 / Math.max(cv.width, cv.height)), t = document.createElement('canvas');
+  t.width = Math.round(cv.width * k); t.height = Math.round(cv.height * k); t.getContext('2d').drawImage(cv, 0, 0, t.width, t.height);
+  t.toBlob(b => { if (b) item.thumb = { url: URL.createObjectURL(b), k }; }, 'image/jpeg', 0.72);
+}
 function nextReview() {
   active = queue.find(q => !q.done && !q.skip && q.r && q.r.ok) || null;
   $('#review').classList.toggle('hide', !active);
   if (active) showReview(active);
+  renderQueue();
 }
 function showReview(it) {
   const list = roomsOf(cur).flatMap(r => r.students.map(s => ({ room: r.name, ...s })));
-  $('#rvId').textContent = it.sid; $('#rvWhy').textContent = it.why || '';
+  $('#rvId').textContent = it.sid || '–'; $('#rvWhy').textContent = it.done ? 'บันทึกแล้ว · แก้ได้' : (it.why || 'ตรวจทานก่อนบันทึก');
+  $('#rvSave').textContent = it.done ? 'บันทึกการแก้ไข' : 'บันทึกคะแนน'; $('#rvSkip').textContent = it.done ? 'ปิด' : 'ข้าม';
   $('#rvStu').innerHTML = '<option value="">— เลือกนักเรียน —</option>' + list.map(s => `<option value="${esc(s.id)}">${esc(s.room)} เลขที่ ${esc(s.no)} · ${esc(s.name)}</option>`).join('');
   if (STU[it.sid] && !list.some(s => s.id === it.sid)) $('#rvStu').insertAdjacentHTML('beforeend', `<option value="${esc(it.sid)}">${esc(STU[it.sid].room)} เลขที่ ${esc(STU[it.sid].no)} · ${esc(STU[it.sid].name)}</option>`);
   $('#rvStu').value = STU[it.sid] ? it.sid : '';
   const old = results.find(r => r.sid === it.sid);
+  it.oldSid = old ? it.sid : null;
   $('#rvEs').max = cur.essayMax; $('#rvEs').disabled = !cur.essayMax;
   $('#rvEs').value = it.essay ?? (old && old.essay != null ? old.essay : '');
   dupNote(); drawReview(it); updScore(it);
 }
-function dupNote() { const old = results.find(r => r.sid === $('#rvStu').value); $('#rvDup').textContent = old ? `มีคะแนนเดิม ${fmt(old.mc + (old.essay || 0))} คะแนน กดบันทึกจะแทนที่ของเดิม` : ''; }
+function dupNote() { const v = $('#rvStu').value, old = active && active.done && v === active.sid ? null : results.find(r => r.sid === v); $('#rvDup').textContent = old ? `มีคะแนนเดิม ${fmt(old.mc + (old.essay || 0))} คะแนน กดบันทึกจะแทนที่ของเดิม` : ''; }
 $('#rvStu').addEventListener('change', dupNote);
 function updScore(it) {
   const { mc } = scoreOf(cur, it.ans), es = parseFloat($('#rvEs').value) || 0;
@@ -246,62 +263,89 @@ $('#rvGrid').addEventListener('click', e => {
 });
 $('#rvEs').addEventListener('input', () => active && updScore(active));
 function drawReview(it) {
-  const cv = $('#rvCv'), { im, r } = it; if (!im) return;
-  cv.width = im.w; cv.height = im.h;
-  const c = cv.getContext('2d'); c.drawImage(im.cv, 0, 0);
-  const H = r.H, rad = Math.hypot(...[0, 1].map(k => H(10 + TPL.r, 10)[k] - H(10, 10)[k]));
-  c.lineWidth = Math.max(2, rad / 4);
-  for (let i = 0; i < cur.n; i++) {
-    const a = it.ans[i], k = cur.key[i], [kx, ky] = H(...TPL.q[i][k]);
-    c.strokeStyle = a === k ? '#14b85a' : '#1e6bff'; c.beginPath(); c.arc(kx, ky, rad * 1.25, 0, 7); c.stroke();
-    if (a >= 0 && a !== k) { const [x, y] = H(...TPL.q[i][a]); c.strokeStyle = '#e0142f'; c.beginPath(); c.moveTo(x - rad, y - rad); c.lineTo(x + rad, y + rad); c.moveTo(x + rad, y - rad); c.lineTo(x - rad, y + rad); c.stroke(); }
-    if (a < 0) { const [x, y] = H(TPL.q[i][0][0] - 6, TPL.q[i][0][1]); c.fillStyle = '#ff9f0a'; c.beginPath(); c.arc(x, y, rad * 0.7, 0, 7); c.fill(); }
-  }
+  const cv = $('#rvCv');
+  const paint = (src, k) => {
+    cv.classList.remove('hide'); cv.width = Math.round(src.width); cv.height = Math.round(src.height);
+    const c = cv.getContext('2d'); c.drawImage(src, 0, 0);
+    const H0 = it.r.H, H = (x, y) => { const p = H0(x, y); return [p[0] * k, p[1] * k]; };
+    const rad = Math.hypot(...[0, 1].map(j => H(10 + TPL.r, 10)[j] - H(10, 10)[j]));
+    c.lineWidth = Math.max(2, rad / 4);
+    for (let i = 0; i < cur.n; i++) {
+      const a = it.ans[i], kk = cur.key[i], [kx, ky] = H(...TPL.q[i][kk]);
+      c.strokeStyle = a === kk ? '#14b85a' : '#1e6bff'; c.beginPath(); c.arc(kx, ky, rad * 1.25, 0, 7); c.stroke();
+      if (a >= 0 && a !== kk) { const [x, y] = H(...TPL.q[i][a]); c.strokeStyle = '#e0142f'; c.beginPath(); c.moveTo(x - rad, y - rad); c.lineTo(x + rad, y + rad); c.moveTo(x + rad, y - rad); c.lineTo(x - rad, y + rad); c.stroke(); }
+      if (a < 0) { const [x, y] = H(TPL.q[i][0][0] - 6, TPL.q[i][0][1]); c.fillStyle = '#ff9f0a'; c.beginPath(); c.arc(x, y, rad * 0.7, 0, 7); c.fill(); }
+    }
+  };
+  if (it.im) return paint(it.im.cv, 1);
+  if (it.thumb && it.r && it.r.H) { const img = new Image(); img.onload = () => { if (active === it) paint(img, it.thumb.k); }; img.src = it.thumb.url; return; }
+  cv.classList.add('hide');
 }
-$('#rvSkip').addEventListener('click', () => { if (active) { active.skip = true; active.st = 'ข้ามไว้'; } renderQueue(); nextReview(); });
+$('#rvSkip').addEventListener('click', () => { if (active && !active.done) { active.skip = true; active.st = 'ข้ามไว้'; } active = null; nextReview(); });
 $('#rvSave').addEventListener('click', () => {
   const it = active; if (!it) return;
   const sid = $('#rvStu').value; if (!sid) { msg('เลือกนักเรียนก่อนบันทึก'); return; }
   const v = $('#rvEs').value, es = v === '' || !cur.essayMax ? null : Math.min(cur.essayMax, Math.max(0, parseFloat(v) || 0));
   if (it.ans.some(a => a < -1)) { msg('ยังมีข้อที่ระบายซ้อนหรือไม่ชัด แตะเพื่อเลือกคำตอบก่อน', 4000); return; }
+  const prevSid = it.done ? it.sid : null;
+  if (prevSid && prevSid !== sid) { const oldId = cur.id + '__' + prevSid; results = results.filter(x => x.sid !== prevSid); api.delResult(oldId).catch(() => { }); }
   const { s, mc } = saveItem(it, sid, es);
   msg(`บันทึก ${s.name} · ${fmt(mc + (es || 0))} คะแนน`);
-  renderQueue(); nextReview();
+  nextReview();
 });
 
-/* ---------- live camera with auto capture ---------- */
-const cam = { stream: null, run: false, prev: null, stable: 0, lost: 0, locked: false, lastSid: null, lastFull: 0, n: 0, track: null, torch: false, actx: null };
-$('#bCam').addEventListener('click', openCam);
+/* ---------- live camera: guide frame, auto capture, also used to scan the answer key ---------- */
+const cam = { stream: null, run: false, mode: 'scan', prev: null, stable: 0, lost: 0, locked: false, lastSid: null, lastFull: 0, n: 0, track: null, torch: false, actx: null, last: null };
+$('#bCam').addEventListener('click', () => openCam('scan'));
+$('#kCam').addEventListener('click', () => openCam('key'));
 $('#camX').addEventListener('click', closeCam);
-$('#camTorch').addEventListener('click', async () => { try { cam.torch = !cam.torch; await cam.track.applyConstraints({ advanced: [{ torch: cam.torch }] }); } catch (e) { } });
-async function openCam() {
-  if (!cur) { msg('สร้างหรือเลือกชุดข้อสอบก่อน'); return; }
+$('#camTorch').addEventListener('click', async () => {
+  try { cam.torch = !cam.torch; await cam.track.applyConstraints({ advanced: [{ torch: cam.torch }] }); $('#camTorch').classList.toggle('on', cam.torch); }
+  catch (e) { cam.torch = false; msg('เครื่องนี้เปิดไฟฉายจากเว็บไม่ได้'); }
+});
+$('#camL').addEventListener('click', e => {
+  if (!e.target.closest('.camEdit') || !cam.last) return;
+  const it = cam.last; closeCam(); openItem(it);
+});
+async function openCam(mode) {
+  if (mode === 'scan' && !cur) { msg('สร้างหรือเลือกชุดข้อสอบก่อน'); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg('เบราว์เซอร์นี้เปิดกล้องสดไม่ได้ ใช้ปุ่มถ่ายด้วยแอปกล้องแทน', 5000); return; }
   try { cam.actx = cam.actx || new (window.AudioContext || window.webkitAudioContext)(); cam.actx.resume(); } catch (e) { }
-  await ensureResults();
-  try {
-    cam.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
-  } catch (e) { msg('เปิดกล้องไม่ได้ อนุญาตการใช้กล้องในการตั้งค่าเบราว์เซอร์ก่อน', 5000); return; }
-  const v = $('#camV'); v.srcObject = cam.stream;
+  if (mode === 'scan') await ensureResults();
+  try { cam.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }); }
+  catch (e) { msg('เปิดกล้องไม่ได้ อนุญาตการใช้กล้องในการตั้งค่าเบราว์เซอร์ก่อน', 5000); return; }
+  $('#msg').classList.add('hide'); const v = $('#camV'); v.srcObject = cam.stream;
   $('#cam').classList.remove('hide'); document.body.style.overflow = 'hidden';
   try { await v.play(); } catch (e) { }
   cam.track = cam.stream.getVideoTracks()[0];
-  try { $('#camTorch').classList.toggle('hide', !(cam.track.getCapabilities && cam.track.getCapabilities().torch)); } catch (e) { }
-  Object.assign(cam, { run: true, prev: null, stable: 0, lost: 0, locked: false, lastSid: null, n: 0 });
-  camTitle(); $('#camL').innerHTML = '<div class="who mute">ยังไม่ได้ตรวจ</div>';
+  let torch = false; try { torch = !!(cam.track.getCapabilities && cam.track.getCapabilities().torch); } catch (e) { }
+  $('#camTorch').classList.toggle('hide', !torch); $('#camTorch').classList.remove('on');
+  Object.assign(cam, { mode, run: true, prev: null, stable: 0, lost: 0, locked: false, lastSid: null, n: 0, torch: false, last: null });
+  camTitle();
+  $('#camL').innerHTML = `<div class="who mute">${mode === 'key' ? 'วางกระดาษเฉลยให้สี่เหลี่ยมดำ 4 มุมตรงกรอบ' : 'วางสี่เหลี่ยมดำทั้ง 4 มุมให้ตรงกรอบมุมบนจอ'}</div>`;
   setTimeout(camLoop, 300);
 }
 function closeCam() {
+  const wasScan = cam.mode === 'scan';
   cam.run = false;
   if (cam.stream) cam.stream.getTracks().forEach(t => t.stop());
   cam.stream = null; $('#cam').classList.add('hide'); document.body.style.overflow = '';
+  if (!wasScan) return;
   renderQueue(); if (!active) nextReview();
   const w = queue.filter(q => !q.done && !q.skip && q.r && q.r.ok).length;
   if (w) msg(`มี ${w} ใบที่รอตรวจเอง เลื่อนลงเพื่อดู`, 4000);
 }
 function camTitle() {
+  if (cam.mode === 'key') { $('#camT').textContent = 'สแกนกระดาษเฉลย\n' + ($('#kSubj').value || 'ชุดข้อสอบใหม่'); return; }
   const w = queue.filter(q => !q.done && !q.skip && q.r && q.r.ok).length;
   $('#camT').textContent = `${exLabel(cur)}\nตรวจแล้ว ${cam.n} ใบ${w ? ` · รอตรวจเอง ${w}` : ''}`;
+}
+// where the four black squares must sit on screen (marker centres are 130 x 192 mm apart)
+function guideRect(W, H) {
+  const top = 76, bot = H - 210, avail = Math.max(100, bot - top);
+  let gw = Math.min(W * 0.84, avail * 130 / 192), gh = gw * 192 / 130;
+  const cx = W / 2, cy = top + avail / 2;
+  return { gw, gh, pts: [[cx - gw / 2, cy - gh / 2], [cx + gw / 2, cy - gh / 2], [cx - gw / 2, cy + gh / 2], [cx + gw / 2, cy + gh / 2]] };
 }
 const camSmall = document.createElement('canvas');
 function camLoop() {
@@ -311,62 +355,94 @@ function camLoop() {
   const t0 = performance.now();
   const k = 520 / Math.max(vw, vh), w = Math.round(vw * k), h = Math.round(vh * k);
   camSmall.width = w; camSmall.height = h;
-  const cx = camSmall.getContext('2d', { willReadFrequently: true }); cx.drawImage(v, 0, 0, w, h);
-  const quads = OMR.findMarkers(grayOf(camSmall), w, h), q = quads[0];
-  drawOverlay(q, w, h);
+  camSmall.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0, w, h);
+  const quads = OMR.findMarkers(grayOf(camSmall), w, h);
+  const g = drawOverlay(quads, w, h), q = g.quad;
   if (!q) {
     cam.prev = null; cam.stable = 0;
-    if (++cam.lost >= 3) { cam.locked = false; }
-    hint(cam.locked ? 'เปลี่ยนแผ่นต่อไปได้เลย' : 'วางกระดาษให้เห็นสี่เหลี่ยมดำครบ 4 มุม');
+    if (++cam.lost >= 3) cam.locked = false;
+    hint(cam.locked ? 'เปลี่ยนแผ่นต่อไปได้เลย' : 'วางกระดาษให้สี่เหลี่ยมดำทั้ง 4 มุมตรงกรอบ');
   } else {
     cam.lost = 0;
     const move = cam.prev ? Math.max(...q.map((p, i) => Math.hypot(p[0] - cam.prev[i][0], p[1] - cam.prev[i][1]))) / w : 1;
     cam.stable = move < 0.018 ? cam.stable + 1 : 0; cam.prev = q;
-    const now = Date.now();
-    if (!cam.locked && cam.stable >= 2) { capture(); }
-    else if (cam.locked && cam.stable >= 2 && now - cam.lastFull > 1800) { capture(true); }
-    else if (!cam.locked) hint('ถือนิ่ง ๆ …');
+    if (!g.aligned) { if (!cam.locked) hint(g.hint); }
+    else if (!cam.locked && cam.stable >= 2) capture(false);
+    else if (cam.locked && cam.stable >= 2 && Date.now() - cam.lastFull > 1800) capture(true);
+    else if (!cam.locked) hint('ตรงกรอบแล้ว ถือนิ่ง ๆ …');
   }
   setTimeout(camLoop, Math.max(60, 150 - (performance.now() - t0)));
 }
 function hint(t) { if ($('#camH').textContent !== t) $('#camH').textContent = t; }
-function drawOverlay(q, w, h) {
+function drawOverlay(quads, w, h) {
   const o = $('#camO'), W = o.clientWidth, Hh = o.clientHeight;
   if (o.width !== W) o.width = W; if (o.height !== Hh) o.height = Hh;
   const c = o.getContext('2d'); c.clearRect(0, 0, W, Hh);
-  if (!q) return;
   const s = Math.max(W / w, Hh / h), ox = (W - w * s) / 2, oy = (Hh - h * s) / 2, P = ([x, y]) => [ox + x * s, oy + y * s];
-  const [a, b, cc, d] = q.map(P); // TL TR BL BR
-  c.lineWidth = 5; c.strokeStyle = cam.locked ? '#14b85a' : cam.stable ? '#ffd400' : '#ffffffaa';
-  c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.lineTo(...d); c.lineTo(...cc); c.closePath(); c.stroke();
+  const G = guideRect(W, Hh), tol = G.gw * 0.11, box = G.gw * 7 / 130 * 2.2;
+  // pick the detected sheet closest to the guide
+  let best = null;
+  for (const q of quads) { const sp = q.map(P), d = Math.max(...sp.map((p, i) => Math.hypot(p[0] - G.pts[i][0], p[1] - G.pts[i][1]))); if (!best || d < best.d) best = { q, sp, d }; }
+  const near = G.pts.map((g, i) => best ? Math.hypot(best.sp[i][0] - g[0], best.sp[i][1] - g[1]) < tol : false);
+  const aligned = near.every(Boolean);
+  // dim outside the sheet area, draw the frame and the four target boxes
+  c.fillStyle = '#0006'; c.beginPath(); c.rect(0, 0, W, Hh);
+  const m = box / 2; c.rect(G.pts[0][0] - m, G.pts[0][1] - m, G.gw + box, G.gh + box); c.fill('evenodd');
+  c.setLineDash([10, 8]); c.lineWidth = 2; c.strokeStyle = aligned ? '#14b85a' : '#ffffffb0';
+  c.strokeRect(G.pts[0][0], G.pts[0][1], G.gw, G.gh); c.setLineDash([]);
+  G.pts.forEach(([x, y], i) => {
+    c.lineWidth = 4; c.strokeStyle = aligned || (cam.locked && best) ? '#14b85a' : near[i] ? '#ffd400' : '#fff';
+    c.strokeRect(x - m, y - m, box, box);
+  });
+  if (best && !aligned) { c.lineWidth = 2; c.strokeStyle = '#ffd400'; best.sp.forEach(([x, y]) => { c.beginPath(); c.arc(x, y, 6, 0, 7); c.stroke(); }); }
+  let hintT = 'วางกระดาษให้สี่เหลี่ยมดำทั้ง 4 มุมตรงกรอบ';
+  if (best && !aligned) {
+    const bw = (Math.hypot(best.sp[1][0] - best.sp[0][0], best.sp[1][1] - best.sp[0][1]) + Math.hypot(best.sp[3][0] - best.sp[2][0], best.sp[3][1] - best.sp[2][1])) / 2;
+    const cx = best.sp.reduce((a, p) => a + p[0], 0) / 4, cy = best.sp.reduce((a, p) => a + p[1], 0) / 4, gx = G.pts[0][0] + G.gw / 2, gy = G.pts[0][1] + G.gh / 2;
+    if (bw < G.gw * 0.9) hintT = 'ขยับกล้องเข้าใกล้กระดาษอีกนิด';
+    else if (bw > G.gw * 1.1) hintT = 'ถอยกล้องออกจากกระดาษอีกนิด';
+    else if (Math.abs(cx - gx) > tol * 0.7) hintT = cx < gx ? 'เลื่อนกล้องไปทางซ้ายนิดหนึ่ง' : 'เลื่อนกล้องไปทางขวานิดหนึ่ง';
+    else if (Math.abs(cy - gy) > tol * 0.7) hintT = cy < gy ? 'เลื่อนกล้องขึ้นนิดหนึ่ง' : 'เลื่อนกล้องลงนิดหนึ่ง';
+    else hintT = 'จัดกระดาษให้ตรง ไม่เอียง';
+  }
+  return { quad: best ? best.q : null, aligned, hint: hintT };
 }
 function capture(recheck) {
   const v = $('#camV'); cam.lastFull = Date.now();
   const cv = toCanvas(v, v.videoWidth, v.videoHeight, 1600), im = { cv, g: grayOf(cv), w: cv.width, h: cv.height };
+  if (cam.mode === 'key') return captureKey(im);
   const r = OMR.read(im.g, im.w, im.h, TPL, { nq: cur.n });
-  if (!r.ok) { if (!recheck) { cam.stable = 0; hint('ขยับให้กระดาษตรงและอยู่ในเฟรมทั้งแผ่น'); } return; }
+  if (!r.ok) { if (!recheck) { cam.stable = 0; hint('ยังอ่านไม่ได้ จัดกระดาษให้เรียบและมีแสงพอ'); } return; }
   if (recheck && r.id === cam.lastSid) return;           // same sheet still under the camera
-  if (r.id.includes('?') && r.answers.filter(a => a >= 0).length < 3) { cam.stable = 0; return; } // probably not a filled sheet
+  if (r.id.includes('?') && r.answers.filter(a => a >= 0).length < 3) { cam.stable = 0; return; }
   cam.locked = true; cam.lastSid = r.id;
   const item = { st: '' };
   const res = processRead(item, im, r);
-  const L = $('#camL');
+  const L = $('#camL'), s = STU[item.sid] || {};
   if (res === 'dup') {
-    const old = results.find(z => z.sid === item.sid), s = STU[item.sid] || {};
-    L.innerHTML = `<div class="sc" style="color:var(--navy2)">${fmt(old.mc + (old.essay || 0))}</div><div class="who"><b>${esc(s.name || item.sid)}</b><br><span class="mute">ใบนี้ตรวจไว้แล้ว ไม่บันทึกซ้ำ</span></div>`;
+    const old = results.find(z => z.sid === item.sid);
+    L.innerHTML = `<div class="lh"><div class="sc" style="color:var(--navy2)">${fmt(old.mc + (old.essay || 0))}</div><div class="who"><b>${esc(s.name || item.sid)}</b><br><span class="mute">ใบนี้ตรวจไว้แล้ว ไม่บันทึกซ้ำ</span></div></div>`;
     beep(true); hint('เปลี่ยนแผ่นต่อไปได้เลย'); return;
   }
-  queue.push(item); cam.n++;
+  queue.push(item); cam.n++; cam.last = item;
   beep(res === 'saved');
-  if (res === 'saved') {
-    const x = results.find(z => z.sid === item.sid), s = STU[item.sid];
-    L.innerHTML = `<div class="sc" style="color:var(--ok)">${fmt(x.mc)}<small style="font-size:15px;color:var(--mute)">/${fmt(cur.n * cur.pts)}</small></div><div class="who"><b>${esc(s.name)}</b><br><span class="mute">${esc(s.room)} เลขที่ ${esc(s.no)} · บันทึกแล้ว ✓</span></div>`;
-  } else {
-    const { mc } = scoreOf(cur, item.ans);
-    L.innerHTML = `<div class="sc" style="color:var(--warn)">${fmt(mc)}</div><div class="who"><b>เลขประจำตัว ${esc(item.sid)}</b><br><span style="color:var(--warn)">${esc(item.why)} · เก็บไว้ตรวจเอง</span></div>`;
-  }
+  const { mc } = scoreOf(cur, item.ans), ok = res === 'saved';
+  L.innerHTML = `<div class="lh"><div class="sc" style="color:${ok ? 'var(--ok)' : 'var(--warn)'}">${fmt(mc)}<small>/${fmt(cur.n * cur.pts)}</small></div><div class="who"><b>${esc(s.name || 'เลขประจำตัว ' + item.sid)}</b><br><span style="color:${ok ? 'var(--ok)' : 'var(--warn)'}">${ok ? esc(s.room + ' เลขที่ ' + s.no) + ' · บันทึกแล้ว ✓' : esc(item.why) + ' · เก็บไว้ตรวจเอง'}</span></div><button class="camEdit">แก้ใบนี้</button></div>
+    <div class="mini">${item.ans.map((a, i) => { const k = cur.key[i]; return `<i class="${a === k ? 'ok' : a < 0 ? 'wa' : 'no'}"><b>${i + 1}</b>${a >= 0 ? TH[a] : a === -2 ? 'ซ้อน' : a === -3 ? '?' : '–'}</i>`; }).join('')}</div>`;
   const C = $('#cam'); C.classList.add('flash'); setTimeout(() => C.classList.remove('flash'), 350);
-  hint('เปลี่ยนแผ่นต่อไปได้เลย'); camTitle();
+  hint('ดูคำตอบด้านล่าง แล้วเปลี่ยนแผ่นต่อไปได้เลย'); camTitle();
+}
+function captureKey(im) {
+  const n = Math.min(40, Math.max(1, +$('#kN').value || 30));
+  const r = OMR.read(im.g, im.w, im.h, TPL, { nq: n });
+  if (!r.ok) { cam.stable = 0; hint('ยังอ่านไม่ได้ จัดกระดาษให้เรียบและมีแสงพอ'); return; }
+  const ans = r.answers.slice(0, n), got = ans.filter(a => a >= 0).length;
+  if (got < Math.min(3, n)) { cam.stable = 0; hint('ไม่พบคำตอบที่ระบายไว้ ตรวจว่าระบายเฉลยแล้ว'); return; }
+  beep(true);
+  kKey = ans.map(a => (a >= 0 ? a : -1)); renderKey(); closeCam();
+  const miss = kKey.map((a, i) => a < 0 ? i + 1 : 0).filter(Boolean);
+  msg(miss.length ? `อ่านเฉลยแล้ว ข้อ ${miss.join(', ')} ยังว่างหรือระบายซ้อน แตะเลือกเองก่อนบันทึก` : `อ่านเฉลยครบ ${n} ข้อแล้ว ตรวจทานแล้วกดบันทึกชุดข้อสอบ`, 5000);
+  setTimeout(() => $('#kGrid').scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
 }
 function beep(ok) {
   try { navigator.vibrate && navigator.vibrate(ok ? 60 : [60, 80, 60]); } catch (e) { }
@@ -395,12 +471,21 @@ async function renderRes() {
   $('#resCount').textContent = `เต็ม ${fmt(full)} คะแนน`;
   const es = ex.essayMax > 0;
   $('#resTbl').innerHTML = `<thead><tr><th>ห้อง</th><th>เลขที่</th><th>ชื่อ - สกุล</th><th class="num">ปรนัย</th>${es ? '<th class="num">อัตนัย</th>' : ''}<th class="num">รวม</th><th></th></tr></thead><tbody>` +
-    rows.map(r => `<tr class="${r.res ? '' : 'miss'}"><td>${esc(r.room)}</td><td>${esc(r.no)}</td><td>${esc(r.name)}${r.res ? '' : ' · ยังไม่ตรวจ'}</td><td class="num">${r.res ? fmt(r.res.mc) : ''}</td>${es ? `<td class="num">${r.res ? `<input type="number" step="0.5" min="0" max="${ex.essayMax}" inputmode="decimal" data-rid="${esc(r.res.id)}" value="${r.res.essay ?? ''}" aria-label="คะแนนอัตนัย ${esc(r.name)}">` : ''}</td>` : ''}<td class="num"><b>${r.res ? fmt(r.total) : ''}</b></td><td>${r.res && ex.owner === me.uid ? `<button class="ghost rdel" data-rid="${esc(r.res.id)}" aria-label="ลบคะแนน ${esc(r.name)}" style="color:var(--red);min-height:38px;padding:0 10px;white-space:nowrap">ลบ</button>` : ''}</td></tr>`).join('') + '</tbody>';
+    rows.map(r => `<tr class="${r.res ? '' : 'miss'}"><td>${esc(r.room)}</td><td>${esc(r.no)}</td><td>${esc(r.name)}${r.res ? '' : ' · ยังไม่ตรวจ'}</td><td class="num">${r.res ? fmt(r.res.mc) : ''}</td>${es ? `<td class="num">${r.res ? `<input type="number" step="0.5" min="0" max="${ex.essayMax}" inputmode="decimal" data-rid="${esc(r.res.id)}" value="${r.res.essay ?? ''}" aria-label="คะแนนอัตนัย ${esc(r.name)}">` : ''}</td>` : ''}<td class="num"><b>${r.res ? fmt(r.total) : ''}</b></td><td style="white-space:nowrap">${r.res && ex.owner === me.uid ? `<button class="ghost redit" data-rid="${esc(r.res.id)}" style="min-height:38px;padding:0 10px;margin-right:4px">แก้</button><button class="ghost rdel" data-rid="${esc(r.res.id)}" aria-label="ลบคะแนน ${esc(r.name)}" style="color:var(--red);min-height:38px;padding:0 10px;white-space:nowrap">ลบ</button>` : ''}</td></tr>`).join('') + '</tbody>';
   const it = itemStats(ex, done.map(r => r.res));
   $('#resBars').innerHTML = it.map((s, i) => `<div class="bar2"><span>ข้อ ${i + 1}</span><i class="${s.p < 0.3 ? 'lo' : ''}" style="width:${Math.max(2, s.p * 100)}%"></i><span>${Math.round(s.p * 100)}%</span></div>`).join('') || '<p class="mute">ยังไม่มีผลตรวจ</p>';
 }
 $('#resRoom').addEventListener('change', renderRes);
 $('#resTbl').addEventListener('click', async e => {
+  const ed = e.target.closest('.redit');
+  if (ed) {
+    const r = results.find(x => x.id === ed.dataset.rid), ex = r && exById(r.examId); if (!ex) return;
+    LS.set('lastEx', ex.id); ['#exSel', '#resEx', '#kEx'].forEach(t => $(t).value = ex.id);
+    if (!cur || cur.id !== ex.id) { cur = ex; queue = []; active = null; loadKeyForm(); }
+    ensureResults.for = ex.id;
+    const it = { r: { ok: true }, ans: r.ans.slice(), sid: r.sid, essay: r.essay, done: true, st: 'กำลังแก้ไข' };
+    queue.push(it); $$('nav button')[0].click(); openItem(it); return;
+  }
   const b = e.target.closest('.rdel'); if (!b) return;
   if (!b.dataset.arm) { $$('#resTbl .rdel[data-arm]').forEach(x => { delete x.dataset.arm; x.textContent = 'ลบ'; x.style.background = ''; x.style.color = 'var(--red)'; }); b.dataset.arm = '1'; b.textContent = 'ยืนยันลบ'; b.style.background = 'var(--red)'; b.style.color = '#fff'; return; }
   const r = results.find(x => x.id === b.dataset.rid); if (!r) return;
