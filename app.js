@@ -204,7 +204,8 @@ function bumpStat(ex = cur, rs = results) {
   bumpStat.t[ex.id] = setTimeout(() => api.patchExam(ex.id, { stat }).catch(() => { }), 1500);
 }
 function renderQueue() {
-  $('#queue').innerHTML = queue.map((q, i) => `<div class="qi${q === active ? ' on' : ''}"><span class="n">ใบที่ ${i + 1}${q.sid ? ' · ' + esc(q.sid) : ''}<br><span class="pill ${q.done ? 'g' : q.bad ? 'r' : 'o'}">${esc(q.done ? 'บันทึกแล้ว ' + q.st : q.st)}</span></span>${q.r && q.r.ok && !q.dup ? `<button class="ghost qopen" data-i="${i}" style="padding:0 12px;min-height:40px">ดู/แก้</button>` : ''}${q.done ? '' : `<button class="ghost qdel" data-i="${i}" aria-label="ลบใบที่ ${i + 1}" style="color:var(--red);padding:0 12px;min-height:40px">ลบ</button>`}</div>`).join('');
+  const mini = q => !q.ans || !cur ? '' : `<div class="mini">${q.ans.map((a, i) => { const k = cur.key[i]; return `<i class="${a === k ? 'ok' : a < 0 ? 'wa' : 'no'}"><b>${i + 1}</b>${a >= 0 ? TH[a] : a === -2 ? 'ซ้อน' : a === -3 ? '?' : '–'}</i>`; }).join('')}</div>`;
+  $('#queue').innerHTML = queue.map((q, i) => `<div class="qw${q === active ? ' on' : ''}"><div class="qi"><span class="n">ใบที่ ${i + 1}${q.sid ? ' · ' + esc(q.sid) : ''}<br><span class="pill ${q.done ? 'g' : q.bad ? 'r' : 'o'}">${esc(q.done ? 'บันทึกแล้ว ' + q.st : q.st)}</span></span>${q.r && q.r.ok && !q.dup ? `<button class="ghost qopen" data-i="${i}" style="padding:0 12px;min-height:40px">ดู/แก้</button>` : ''}${q.done ? '' : `<button class="ghost qdel" data-i="${i}" aria-label="ลบใบที่ ${i + 1}" style="color:var(--red);padding:0 12px;min-height:40px">ลบ</button>`}</div>${mini(q)}</div>`).join('');
 }
 $('#queue').addEventListener('click', e => {
   const o = e.target.closest('.qopen');
