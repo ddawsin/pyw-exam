@@ -577,6 +577,18 @@ $('#xSgs').addEventListener('click', () => {
   $('#sgsL').innerHTML = rows.map(r => `<div class="sg${r.res ? '' : ' miss'}"><span class="no">${esc(r.no)}</span><span class="nm">${esc(r.name)}</span><b>${r.res ? fmt(r.total) : '<small style="font-size:13px;font-weight:500">เว้นว่าง</small>'}</b></div>`).join('');
   $('#sgs').classList.remove('hide'); document.body.style.overflow = 'hidden';
 });
+const BOOKMARK = "javascript:(function(){var s=document.createElement('script');s.src='https://ddawsin.github.io/pyw-exam/sgs.js?t='+Date.now();document.body.appendChild(s);})();";
+$('#xSgsSend').addEventListener('click', async () => {
+  const ex = curResEx(); if (!ex) return;
+  const rows = buildRows(ex, '');
+  const title = `${ex.title} ${ex.code || ''} ${ex.subject || ''} ม.${ex.grade}`.replace(/\|/g, ' ');
+  const txt = ['PYW-SGS', title, fmt(ex.n * ex.pts + (ex.essayMax || 0)), ...rows.map(r => `${r.id}:${r.res ? fmt(r.total) : ''}`)].join('|');
+  try { await navigator.clipboard.writeText(txt); msg(`คัดลอกคะแนน ${rows.filter(r => r.res).length} คนแล้ว เปิดหน้า SGS แล้วกดปุ่มลัด "กรอก SGS"`, 6000); }
+  catch (e) { msg('คัดลอกไม่ได้'); }
+});
+$('#xSgsBm').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(BOOKMARK); msg('คัดลอกโค้ดปุ่มลัดแล้ว ทำตามขั้นตอนต่อได้เลย', 4000); } catch (e) { msg('คัดลอกไม่ได้'); }
+});
 $('#sgsX').addEventListener('click', () => { $('#sgs').classList.add('hide'); document.body.style.overflow = ''; });
 $('#xCopy').addEventListener('click', async () => {
   const ex = curResEx(); if (!ex) return;

@@ -243,8 +243,20 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;g
    <button id="xDl" class="grow">ดาวน์โหลด Excel</button>
    <button id="xShare" class="grow">แชร์ไฟล์ (LINE / Drive)</button>
    <button id="xCopy" class="ghost grow">คัดลอกตาราง</button>
-   <button id="xSgs" class="ghost grow">ดูคะแนนเรียงเลขที่ (กรอก SGS)</button>
+   <button id="xSgs" class="ghost grow">ดูคะแนนเรียงเลขที่</button>
   </div>
+  <h3>กรอกคะแนนลง SGS อัตโนมัติ</h3>
+  <button id="xSgsSend" style="width:100%">ส่งคะแนนเข้า SGS</button>
+  <p class="mute" style="margin:6px 0 0">กดแล้วเปิดหน้า SGS (บันทึกผลการเรียน · เลือกวิชาและกลุ่ม) แล้วกดปุ่มลัด "กรอก SGS" ระบบจะให้เลือกช่องและแสดงให้ตรวจก่อนกรอกทุกครั้ง</p>
+  <details style="margin-top:8px"><summary><b>ตั้งค่าปุ่มลัด "กรอก SGS" (ทำครั้งเดียว)</b></summary>
+   <ol class="mute" style="padding-left:20px;margin:6px 0">
+    <li>กดปุ่มนี้เพื่อคัดลอกโค้ด: <button id="xSgsBm" class="ghost" style="min-height:38px">คัดลอกโค้ดปุ่มลัด</button></li>
+    <li><b>iPhone/iPad (Safari):</b> เปิดหน้าเว็บใดก็ได้ → ปุ่มแชร์ → <b>เพิ่มบุ๊กมาร์ก</b> → ตั้งชื่อ <b>กรอก SGS</b> → บันทึก</li>
+    <li>เปิดรายการบุ๊กมาร์ก (ไอคอนหนังสือ) → <b>แก้ไข</b> → แตะบุ๊กมาร์ก "กรอก SGS" → ลบที่อยู่เดิมในช่อง URL ให้หมด → <b>วาง</b>โค้ดที่คัดลอกไว้ → เสร็จสิ้น</li>
+    <li><b>Android (Chrome):</b> ทำเหมือนกัน (⋮ → ☆ เพิ่มบุ๊กมาร์ก → แก้ไข → วางโค้ดแทน URL) เวลาใช้ ให้พิมพ์ "กรอก SGS" ในช่องที่อยู่ แล้วแตะบุ๊กมาร์กที่ขึ้นมา</li>
+    <li>ใช้งาน: เปิดหน้า SGS ที่ล็อกอินแล้ว → เปิดบุ๊กมาร์ก → แตะ <b>กรอก SGS</b></li>
+   </ol>
+  </details>
   <p class="mute" style="margin:8px 0 0">ไฟล์ Excel มี 3 แผ่น: คะแนนรายคน, คำตอบรายข้อ และวิเคราะห์ข้อสอบ (ค่าความยาก p และอำนาจจำแนก r) ส่วนคัดลอกตารางใช้วางใน LINE หรือ Google Sheets</p>
  </div>
  <div class="card"><h2>ร้อยละที่ตอบถูกรายข้อ</h2><div class="bars" id="resBars"></div></div>
@@ -328,7 +340,7 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;g
 <div id="msg" class="hide" role="status" aria-live="polite"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <script src="tpl.js"></script>
-<script src="omr.js?v=10"></script>
-<script type="module" src="app.js?v=10"></script>
+<script src="omr.js?v=11"></script>
+<script type="module" src="app.js?v=11"></script>
 </body>
 </html>
