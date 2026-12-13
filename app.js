@@ -205,15 +205,32 @@ function bumpStat(ex = cur, rs = results) {
 }
 function renderQueue() {
   const mini = q => !q.ans || !cur ? '' : `<div class="mini">${q.ans.map((a, i) => { const k = cur.key[i]; return `<i class="${a === k ? 'ok' : a < 0 ? 'wa' : 'no'}"><b>${i + 1}</b>${a >= 0 ? TH[a] : a === -2 ? 'ซ้อน' : a === -3 ? '?' : '–'}</i>`; }).join('')}</div>`;
-  $('#queue').innerHTML = queue.map((q, i) => `<div class="qw${q === active ? ' on' : ''}"><div class="qi"><span class="n">ใบที่ ${i + 1}${q.sid ? ' · ' + esc(q.sid) : ''}<br><span class="pill ${q.done ? 'g' : q.bad ? 'r' : 'o'}">${esc(q.done ? 'บันทึกแล้ว ' + q.st : q.st)}</span></span>${q.r && q.r.ok && !q.dup ? `<button class="ghost qopen" data-i="${i}" style="padding:0 12px;min-height:40px">ดู/แก้</button>` : ''}${q.done ? '' : `<button class="ghost qdel" data-i="${i}" aria-label="ลบใบที่ ${i + 1}" style="color:var(--red);padding:0 12px;min-height:40px">ลบ</button>`}</div>${mini(q)}</div>`).join('');
+  $('#queue').innerHTML = queue.map((q, i) => `<div class="qw${q === active ? ' on' : ''}"><div class="qi"><span class="n">ใบที่ ${i + 1}${q.sid ? ' · ' + esc(q.sid) : ''}<br><span class="pill ${q.done ? 'g' : q.bad ? 'r' : 'o'}">${esc(q.done ? 'บันทึกแล้ว ' + q.st : q.st)}</span></span>${q.r && q.r.ok && !q.dup ? `<button class="ghost qopen" data-i="${i}" style="padding:0 12px;min-height:40px">ดู/แก้</button>` : ''}<button class="ghost qdel" data-i="${i}" aria-label="ลบใบที่ ${i + 1}" style="color:var(--red);padding:0 12px;min-height:40px">ลบ</button></div>${mini(q)}</div>`).join('');
 }
 $('#queue').addEventListener('click', e => {
   const o = e.target.closest('.qopen');
   if (o) { const it = queue[+o.dataset.i]; if (it) openItem(it); return; }
   const b = e.target.closest('.qdel'); if (!b) return;
   const it = queue[+b.dataset.i]; if (!it) return;
-  queue.splice(+b.dataset.i, 1); if (active === it) active = null;
-  renderQueue(); if (!active) nextReview();
+  if (it.done && !it.dup && !b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'ยืนยันลบคะแนน'; b.style.background = 'var(--red)'; b.style.color = '#fff'; return; }
+  removeItem(it);
+});
+// remove a sheet from the list; a saved one also loses its score in the database
+function removeItem(it) {
+  const i = queue.indexOf(it); if (i >= 0) queue.splice(i, 1);
+  if (it.done && !it.dup && it.sid && cur) {
+    const rid = cur.id + '__' + it.sid;
+    results = results.filter(x => x.sid !== it.sid);
+    api.delResult(rid).then(() => msg('ลบกระดาษคำตอบและคะแนนของใบนี้แล้ว')).catch(() => msg('ลบไม่สำเร็จ ลองอีกครั้ง'));
+    bumpStat();
+  } else msg('ลบใบนี้ออกจากรายการแล้ว');
+  if (active === it) active = null;
+  nextReview();
+}
+$('#rvDel').addEventListener('click', () => {
+  const it = active, b = $('#rvDel'); if (!it) return;
+  if (it.done && !it.dup && !b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'ยืนยันลบคะแนน'; b.style.background = 'var(--red)'; b.style.color = '#fff'; return; }
+  removeItem(it);
 });
 function openItem(it) {
   active = it; $('#review').classList.remove('hide'); showReview(it); renderQueue();
@@ -235,6 +252,7 @@ function nextReview() {
 function showReview(it) {
   const list = roomsOf(cur).flatMap(r => r.students.map(s => ({ room: r.name, ...s })));
   $('#rvId').textContent = it.sid || '–'; $('#rvWhy').textContent = it.done ? 'บันทึกแล้ว · แก้ได้' : (it.why || 'ตรวจทานก่อนบันทึก');
+  const d = $('#rvDel'); delete d.dataset.arm; d.textContent = 'ลบใบนี้'; d.style.background = ''; d.style.color = 'var(--red)';
   $('#rvSave').textContent = it.done ? 'บันทึกการแก้ไข' : 'บันทึกคะแนน'; $('#rvSkip').textContent = it.done ? 'ปิด' : 'ข้าม';
   $('#rvStu').innerHTML = '<option value="">— เลือกนักเรียน —</option>' + list.map(s => `<option value="${esc(s.id)}">${esc(s.room)} เลขที่ ${esc(s.no)} · ${esc(s.name)}</option>`).join('');
   if (STU[it.sid] && !list.some(s => s.id === it.sid)) $('#rvStu').insertAdjacentHTML('beforeend', `<option value="${esc(it.sid)}">${esc(STU[it.sid].room)} เลขที่ ${esc(STU[it.sid].no)} · ${esc(STU[it.sid].name)}</option>`);
