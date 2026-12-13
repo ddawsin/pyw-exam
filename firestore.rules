@@ -1,0 +1,38 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function cfg() { return /databases/$(database)/documents/meta/config; }
+    function isAdmin() { return signedIn() && exists(cfg()) && get(cfg()).data.adminUid == request.auth.uid; }
+    function isTeacher() { return signedIn() && (isAdmin() || exists(/databases/$(database)/documents/allow/$(myEmail()))); }
+    function mine() { return resource.data.owner == request.auth.uid; }
+    function staysMine() { return request.resource.data.owner == request.auth.uid; }
+
+    match /meta/config {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.adminUid == request.auth.uid;
+      allow update: if isAdmin() && request.resource.data.adminUid == resource.data.adminUid;
+    }
+    match /allow/{email} {
+      allow read: if isAdmin() || (signedIn() && email == myEmail());
+      allow write: if isAdmin();
+    }
+    match /rooms/{id} {
+      allow read: if isTeacher();
+      allow write: if isAdmin();
+    }
+    match /exams/{id} {
+      allow read: if isTeacher() && (mine() || isAdmin());
+      allow create: if isTeacher() && staysMine();
+      allow update: if isTeacher() && mine() && staysMine();
+      allow delete: if isTeacher() && (mine() || isAdmin());
+    }
+    match /results/{id} {
+      allow read: if isTeacher() && (mine() || isAdmin());
+      allow create: if isTeacher() && staysMine();
+      allow update: if isTeacher() && mine() && staysMine();
+      allow delete: if isTeacher() && (mine() || isAdmin());
+    }
+  }
+}
