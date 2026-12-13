@@ -102,7 +102,7 @@
       n++; const pr = box.querySelector('#pywP'); if (pr) pr.textContent = `${n} / ${plan.length}`;
       await new Promise(r => setTimeout(r, 350));
     }
-    show(`<h3>กรอกเสร็จ ${n} คน ✓</h3><div class="ok">ช่องที่กรอกแล้วเป็นกรอบสีเขียว</div> <p><b>ขั้นสุดท้าย:</b> กดรีเฟรชหน้า SGS แล้วดูว่าคะแนนยังอยู่ครบ เพื่อยืนยันว่า SGS บันทึกแล้ว</p> <button id="pywX">ปิด</button>`, { pywX: close });
+    show(`<h3>กรอกเสร็จ ${n} คน ✓</h3><div class="ok">ช่องที่กรอกแล้วเป็นกรอบสีเขียว</div> <div class="w" style="font-size:16px">💾 <b>กดปุ่มบันทึก (รูปแผ่นดิสก์) ของ SGS อีกครั้ง</b> เพื่อความชัวร์</div><p><b>แล้วกดรีเฟรชหน้า SGS</b> ดูว่าคะแนนยังอยู่ครบ</p> <button id="pywX">ปิด</button>`, { pywX: close });
   }
 
   ask();
