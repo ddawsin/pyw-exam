@@ -3,14 +3,7 @@
   if (window.__pywSgs) { window.__pywSgs.remove(); }
   const ID_RE = /^\d{4,6}$/;
   const norm = t => String(t || '').replace(/\s+/g, ' ').trim();
-  const css = `#pywS{position:fixed;inset:auto 8px 8px 8px;max-height:82vh;overflow:auto;z-index:2147483647;background:#fff;color:#121a33;border-radius:16px;box-shadow:0 8px 40px #0006;font:16px/1.5 system-ui,sans-serif;padding:14px;border:3px solid #16306b}
-#pywS h3{margin:0 0 6px;font-size:18px;color:#16306b}#pywS p{margin:6px 0}#pywS .m{color:#5b6584;font-size:14px}
-#pywS button{font:inherit;font-weight:600;border:0;border-radius:10px;min-height:44px;padding:0 14px;margin:4px 4px 0 0;background:#16306b;color:#fff;cursor:pointer}
-#pywS button.g{background:#fff;color:#16306b;border:1.5px solid #dde2ee}#pywS button.r{background:#c8102e}
-#pywS .cols{display:flex;flex-wrap:wrap;gap:6px}#pywS .cols button{margin:0;background:#e8edf9;color:#16306b}
-#pywS .w{background:#fff1dc;color:#6b4300;border-radius:10px;padding:8px 10px;font-size:14px;margin:6px 0}
-#pywS .ok{background:#e3f4ea;color:#14804a;border-radius:10px;padding:8px 10px;margin:6px 0}
-.pywHi{outline:3px solid #ffd400!important;background:#fffbe0!important}.pywDone{outline:3px solid #14b85a!important;background:#e3f4ea!important}`;
+  const css = `#pywS{position:fixed;inset:auto 8px 8px 8px;max-height:82vh;overflow:auto;z-index:2147483647;background:#fff;color:#121a33;border-radius:16px;box-shadow:0 8px 40px #0006;font:16px/1.5 system-ui,sans-serif;padding:14px;border:3px solid #16306b} #pywS h3{margin:0 0 6px;font-size:18px;color:#16306b}#pywS p{margin:6px 0}#pywS .m{color:#5b6584;font-size:14px} #pywS button{font:inherit;font-weight:600;border:0;border-radius:10px;min-height:44px;padding:0 14px;margin:4px 4px 0 0;background:#16306b;color:#fff;cursor:pointer} #pywS button.g{background:#fff;color:#16306b;border:1.5px solid #dde2ee}#pywS button.r{background:#c8102e} #pywS .cols{display:flex;flex-wrap:wrap;gap:6px}#pywS .cols button{margin:0;background:#e8edf9;color:#16306b} #pywS .w{background:#fff1dc;color:#6b4300;border-radius:10px;padding:8px 10px;font-size:14px;margin:6px 0} #pywS .ok{background:#e3f4ea;color:#14804a;border-radius:10px;padding:8px 10px;margin:6px 0} .pywHi{outline:3px solid #ffd400!important;background:#fffbe0!important}.pywDone{outline:3px solid #14b85a!important;background:#e3f4ea!important}`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   const box = document.createElement('div'); box.id = 'pywS'; document.body.appendChild(box);
   window.__pywSgs = { remove() { box.remove(); st.remove(); document.querySelectorAll('.pywHi,.pywDone').forEach(e => e.classList.remove('pywHi', 'pywDone')); window.__pywSgs = null; } };
@@ -20,10 +13,7 @@
 
   // ---- 1. read the data copied from the app ----
   function ask() {
-    show(`<h3>กรอกคะแนนจากแอปตรวจข้อสอบปัญญาวุธ</h3>
-      <p>1) ในแอป กด <b>ส่งคะแนนเข้า SGS</b> (คัดลอกให้แล้ว)<br>2) แตะช่องด้านล่างค้างไว้ แล้วเลือก <b>วาง</b></p>
-      <textarea id="pywT" rows="3" style="width:100%;font:inherit;border:1.5px solid #dde2ee;border-radius:10px;padding:8px;box-sizing:border-box" placeholder="วางข้อมูลที่นี่"></textarea>
-      <button id="pywGo">ต่อไป</button><button id="pywX" class="g">ยกเลิก</button>`, { pywGo: () => parse(box.querySelector('#pywT').value), pywX: close });
+    show(`<h3>กรอกคะแนนจากแอปตรวจข้อสอบปัญญาวุธ</h3> <p>1) ในแอป กด <b>ส่งคะแนนเข้า SGS</b> (คัดลอกให้แล้ว)<br>2) แตะช่องด้านล่างค้างไว้ แล้วเลือก <b>วาง</b></p> <textarea id="pywT" rows="3" style="width:100%;font:inherit;border:1.5px solid #dde2ee;border-radius:10px;padding:8px;box-sizing:border-box" placeholder="วางข้อมูลที่นี่"></textarea> <button id="pywGo">ต่อไป</button><button id="pywX" class="g">ยกเลิก</button>`, { pywGo: () => parse(box.querySelector('#pywT').value), pywX: close });
     if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then(t => { if (/^PYW-SGS\|/.test(t.trim())) parse(t); }).catch(() => { });
   }
   let data = null;
@@ -65,9 +55,7 @@
     cols = first.map((inp, k) => { const lab = labelFor(inp), nums = lab.match(/\d+(\.\d+)?/g) || []; return { k, lab: lab || ('ช่องที่ ' + (k + 1)), max: nums.length ? +nums[nums.length - 1] : null }; })
       .filter(c => !/%|ปกติ|แก้ตัว|เรียนซ้ำ|remark|หมายเหตุ/i.test(c.lab));
     const sugg = cols.find(c => data.full && c.max === data.full && /กลาง|ปลาย/.test(c.lab) === /กลาง|ปลาย/.test(data.title));
-    show(`<h3>${esc(data.title)}</h3><p class="m">คะแนนเต็มในแอป ${data.full} · พบนักเรียนในหน้านี้ ${ids.length} คน</p>
-      <p><b>เลือกช่องใน SGS ที่จะกรอก</b></p><div class="cols">${cols.map(c => `<button data-k="${c.k}"${sugg && sugg.k === c.k ? ' style="outline:3px solid #14b85a"' : ''}>${esc(c.lab)}</button>`).join('')}</div>
-      <button id="pywX" class="g" style="margin-top:10px">ยกเลิก</button>`, { pywX: close });
+    show(`<h3>${esc(data.title)}</h3><p class="m">คะแนนเต็มในแอป ${data.full} · พบนักเรียนในหน้านี้ ${ids.length} คน</p> <p><b>เลือกช่องใน SGS ที่จะกรอก</b></p><div class="cols">${cols.map(c => `<button data-k="${c.k}"${sugg && sugg.k === c.k ? ' style="outline:3px solid #14b85a"' : ''}>${esc(c.lab)}</button>`).join('')}</div> <button id="pywX" class="g" style="margin-top:10px">ยกเลิก</button>`, { pywX: close });
     box.querySelectorAll('.cols button').forEach(b => b.onclick = () => preview(+b.dataset.k));
   }
 
@@ -82,7 +70,7 @@
       if (!(id in data.sc) || data.sc[id] == null) { blank++; return; }
       const v = data.sc[id];
       if (col.max != null && v > col.max) over++;
-      if (v % 1) dec++;
+      if (Math.floor(v) !== v) dec++;
       if (norm(inp.value)) filled++;
       plan.push({ id, inp, v }); inp.classList.add('pywHi');
     });
@@ -92,10 +80,7 @@
     if (over) warn.push(`มี ${over} คนที่คะแนนเกินคะแนนเต็มของช่องนี้ SGS จะไม่รับ`);
     if (dec) warn.push(`มี ${dec} คนที่คะแนนมีทศนิยม ถ้า SGS ไม่รับทศนิยมจะขึ้นเตือน`);
     if (filled) warn.push(`มี ${filled} ช่องที่มีคะแนนเดิมอยู่แล้ว จะถูกแทนที่`);
-    show(`<h3>ตรวจก่อนกรอก: ช่อง "${esc(col.lab)}"</h3>
-      <p>จะกรอก <b>${plan.length}</b> คน (ไฮไลต์สีเหลืองในตาราง) · เว้นว่าง ${blank} คน (ไม่มีคะแนนในแอป)${notHere ? ` · ไม่อยู่ในหน้านี้ ${notHere} คน` : ''}</p>
-      ${warn.map(w => `<div class="w">⚠️ ${esc(w)}</div>`).join('')}
-      <button id="pywGo"${over ? ' disabled style="opacity:.5"' : ''}>กรอกเลย</button><button id="pywB" class="g">เลือกช่องใหม่</button><button id="pywX" class="g">ยกเลิก</button>`,
+    show(`<h3>ตรวจก่อนกรอก: ช่อง "${esc(col.lab)}"</h3> <p>จะกรอก <b>${plan.length}</b> คน (ไฮไลต์สีเหลืองในตาราง) · เว้นว่าง ${blank} คน (ไม่มีคะแนนในแอป)${notHere ? ` · ไม่อยู่ในหน้านี้ ${notHere} คน` : ''}</p> ${warn.map(w => `<div class="w">⚠️ ${esc(w)}</div>`).join('')} <button id="pywGo"${over ? ' disabled style="opacity:.5"' : ''}>กรอกเลย</button><button id="pywB" class="g">เลือกช่องใหม่</button><button id="pywX" class="g">ยกเลิก</button>`,
       { pywGo: () => !over && fill(col), pywB: () => { document.querySelectorAll('.pywHi').forEach(e => e.classList.remove('pywHi')); pickColumn(); }, pywX: close });
   }
 
@@ -117,9 +102,7 @@
       n++; const pr = box.querySelector('#pywP'); if (pr) pr.textContent = `${n} / ${plan.length}`;
       await new Promise(r => setTimeout(r, 350));
     }
-    show(`<h3>กรอกเสร็จ ${n} คน ✓</h3><div class="ok">ช่องที่กรอกแล้วเป็นกรอบสีเขียว</div>
-      <p><b>ขั้นสุดท้าย:</b> กดรีเฟรชหน้า SGS แล้วดูว่าคะแนนยังอยู่ครบ เพื่อยืนยันว่า SGS บันทึกแล้ว</p>
-      <button id="pywX">ปิด</button>`, { pywX: close });
+    show(`<h3>กรอกเสร็จ ${n} คน ✓</h3><div class="ok">ช่องที่กรอกแล้วเป็นกรอบสีเขียว</div> <p><b>ขั้นสุดท้าย:</b> กดรีเฟรชหน้า SGS แล้วดูว่าคะแนนยังอยู่ครบ เพื่อยืนยันว่า SGS บันทึกแล้ว</p> <button id="pywX">ปิด</button>`, { pywX: close });
   }
 
   ask();

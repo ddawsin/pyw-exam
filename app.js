@@ -587,7 +587,7 @@ $('#xSgsSend').addEventListener('click', async () => {
   catch (e) { msg('คัดลอกไม่ได้'); }
 });
 $('#xSgsBm').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(BOOKMARK); msg('คัดลอกโค้ดปุ่มลัดแล้ว ทำตามขั้นตอนต่อได้เลย', 4000); } catch (e) { msg('คัดลอกไม่ได้'); }
+  try { await navigator.clipboard.writeText(window.SGS_BM || BOOKMARK); msg('คัดลอกโค้ดปุ่มลัดแล้ว ทำตามขั้นตอนต่อได้เลย', 4000); } catch (e) { msg('คัดลอกไม่ได้'); }
 });
 $('#sgsX').addEventListener('click', () => { $('#sgs').classList.add('hide'); document.body.style.overflow = ''; });
 $('#xCopy').addEventListener('click', async () => {
