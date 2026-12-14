@@ -96,6 +96,7 @@ async function loadAll() {
   indexStudents();
   fillExamSelects();
   $('#hSub').textContent = `ภาคเรียน ${term()} · ${cur ? exLabel(cur) : 'ยังไม่ได้เลือกชุดข้อสอบ'}`;
+  if (!loadAll.done) { loadAll.done = true; ensureResults().then(restorePending); }
   if (isAdmin) { renderRooms(); renderAllow(); }
 }
 async function loadResults(ex) {
@@ -117,7 +118,7 @@ function fillExamSelects() {
   if (v) { LS.set('lastEx', v); ['#exSel', '#resEx', '#kEx'].forEach(t => { if (exById(v)) $(t).value = v; }); cur = exById(v); }
   loadKeyForm();
   $('#hSub').textContent = `ภาคเรียน ${term()} · ${cur ? exLabel(cur) : ''}`;
-  if (s === '#exSel') { queue = []; active = null; renderQueue(); $('#review').classList.add('hide'); }
+  if (s === '#exSel') { queue = []; active = null; $('#review').classList.add('hide'); renderQueue(); restorePending(); }
   if (!$('#tRes').classList.contains('hide')) renderRes();
 }));
 
@@ -174,6 +175,8 @@ function processRead(item, im, r) {
   if (!r.ok) { item.bad = true; item.st = r.reason === 'markers' ? 'ไม่เห็นสี่เหลี่ยมดำครบ 4 มุม' : 'อ่านทิศกระดาษไม่ได้'; return 'fail'; }
   item.ans = r.answers.slice(0, cur.n); item.sid = r.id;
   const s = STU[item.sid], old = results.find(x => x.sid === item.sid);
+  const same = a => a && a.length === item.ans.length && a.every((v, i) => v === item.ans[i]);
+  if (queue.some(q => q !== item && !q.done && q.sid === item.sid && same(q.ans))) { item.done = true; item.dup = true; item.st = 'ซ้ำ · ใบนี้อยู่ในรายการรอตรวจแล้ว'; return 'dup'; }
   if (old && old.ans && old.ans.length === item.ans.length && old.ans.every((v, i) => v === item.ans[i])) { item.done = true; item.dup = true; item.st = `ซ้ำ · ตรวจไว้แล้ว ${fmt(old.mc + (old.essay || 0))} คะแนน`; return 'dup'; }
   const issues = [];
   if (!s) issues.push(item.sid.includes('?') ? 'อ่านเลขประจำตัวไม่ครบ' : 'ไม่พบเลขประจำตัวในรายชื่อ');
@@ -205,7 +208,23 @@ function bumpStat(ex = cur, rs = results) {
   bumpStat.t = bumpStat.t || {}; clearTimeout(bumpStat.t[ex.id]);
   bumpStat.t[ex.id] = setTimeout(() => api.patchExam(ex.id, { stat }).catch(() => { }), 1500);
 }
+// sheets still waiting for the teacher survive a reload (kept on this phone only)
+function savePending() {
+  if (!cur) return;
+  const pend = queue.filter(q => !q.done && q.r && q.r.ok && q.ans).map(q => ({ ans: q.ans, sid: q.sid, why: q.why, st: q.st, skip: !!q.skip, t: q.tdata || null }));
+  try { pend.length ? localStorage.setItem('pyw:pend:' + cur.id, JSON.stringify(pend)) : localStorage.removeItem('pyw:pend:' + cur.id); }
+  catch (e) { try { localStorage.setItem('pyw:pend:' + cur.id, JSON.stringify(pend.map(p => ({ ...p, t: null })))); } catch (e2) { } }
+}
+function restorePending() {
+  if (!cur) return;
+  let pend = []; try { pend = JSON.parse(localStorage.getItem('pyw:pend:' + cur.id) || '[]'); } catch (e) { }
+  if (!pend.length) return;
+  pend.forEach(p => queue.push({ r: { ok: true }, ans: p.ans, sid: p.sid, why: p.why, st: p.st || 'รอตรวจ', skip: p.skip, tdata: p.t, thumb: p.t ? { url: p.t, k: 1 } : null, restored: true }));
+  renderQueue(); if (!active) nextReview();
+  msg(`มี ${pend.length} ใบที่ยังรอตรวจจากครั้งก่อน อยู่ในรายการด้านล่าง`, 4500);
+}
 function renderQueue() {
+  savePending();
   const mini = q => !q.ans || !cur ? '' : `<div class="mini">${q.ans.map((a, i) => { const k = cur.key[i]; return `<i class="${a === k ? 'ok' : a < 0 ? 'wa' : 'no'}"><b>${i + 1}</b>${a >= 0 ? TH[a] : a === -2 ? 'ซ้อน' : a === -3 ? '?' : '–'}</i>`; }).join('')}</div>`;
   $('#queue').innerHTML = queue.map((q, i) => `<div class="qw${q === active ? ' on' : ''}"><div class="qi"><span class="n">ใบที่ ${i + 1}${q.sid ? ' · ' + esc(q.sid) : ''}<br><span class="pill ${q.done ? 'g' : q.bad ? 'r' : 'o'}">${esc(q.done ? 'บันทึกแล้ว ' + q.st : q.st)}</span></span>${q.r && q.r.ok && !q.dup ? `<button class="ghost qopen" data-i="${i}" style="padding:0 12px;min-height:40px">ดู/แก้</button>` : ''}<button class="ghost qdel" data-i="${i}" aria-label="ลบใบที่ ${i + 1}" style="color:var(--red);padding:0 12px;min-height:40px">ลบ</button></div>${mini(q)}</div>`).join('');
 }
@@ -244,6 +263,10 @@ function keepThumb(item) {
   const k = Math.min(1, 1100 / Math.max(cv.width, cv.height)), t = document.createElement('canvas');
   t.width = Math.round(cv.width * k); t.height = Math.round(cv.height * k); t.getContext('2d').drawImage(cv, 0, 0, t.width, t.height);
   t.toBlob(b => { if (b) item.thumb = { url: URL.createObjectURL(b), k }; }, 'image/jpeg', 0.72);
+  // smaller copy kept as text so a waiting sheet survives a reload
+  const k2 = Math.min(1, 800 / Math.max(cv.width, cv.height)), t2 = document.createElement('canvas');
+  t2.width = Math.round(cv.width * k2); t2.height = Math.round(cv.height * k2); t2.getContext('2d').drawImage(cv, 0, 0, t2.width, t2.height);
+  try { item.tdata = t2.toDataURL('image/jpeg', 0.6); } catch (e) { }
 }
 function nextReview() {
   active = queue.find(q => !q.done && !q.skip && q.r && q.r.ok) || null;
@@ -288,6 +311,7 @@ function drawReview(it) {
   const paint = (src, k) => {
     cv.classList.remove('hide'); cv.width = Math.round(src.width); cv.height = Math.round(src.height);
     const c = cv.getContext('2d'); c.drawImage(src, 0, 0);
+    if (!it.r || !it.r.H) return;   // restored sheet: picture only
     const H0 = it.r.H, H = (x, y) => { const p = H0(x, y); return [p[0] * k, p[1] * k]; };
     const rad = Math.hypot(...[0, 1].map(j => H(10 + TPL.r, 10)[j] - H(10, 10)[j]));
     c.lineWidth = Math.max(2, rad / 4);
@@ -299,7 +323,7 @@ function drawReview(it) {
     }
   };
   if (it.im) return paint(it.im.cv, 1);
-  if (it.thumb && it.r && it.r.H) { const img = new Image(); img.onload = () => { if (active === it) paint(img, it.thumb.k); }; img.src = it.thumb.url; return; }
+  if (it.thumb) { const img = new Image(); img.onload = () => { if (active === it) paint(img, it.thumb.k); }; img.src = it.thumb.url; return; }
   cv.classList.add('hide');
 }
 $('#rvSkip').addEventListener('click', () => { if (active && !active.done) { active.skip = true; active.st = 'ข้ามไว้'; } active = null; nextReview(); });
@@ -335,7 +359,11 @@ async function openCam(mode) {
   if (mode === 'scan') await ensureResults();
   try { cam.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }); }
   catch (e) { msg('เปิดกล้องไม่ได้ อนุญาตการใช้กล้องในการตั้งค่าเบราว์เซอร์ก่อน', 5000); return; }
-  $('#msg').classList.add('hide'); const v = $('#camV'); v.srcObject = cam.stream;
+  $('#msg').classList.add('hide');
+  // a fresh <video> each time: iPhone sometimes shrinks a reused one, which broke the frame guide
+  const old = $('#camV'), v = document.createElement('video');
+  v.id = 'camV'; v.setAttribute('playsinline', ''); v.muted = true; v.autoplay = true; old.replaceWith(v);
+  v.srcObject = cam.stream;
   $('#cam').classList.remove('hide'); document.body.style.overflow = 'hidden';
   try { await v.play(); } catch (e) { }
   cam.track = cam.stream.getVideoTracks()[0];
@@ -345,6 +373,19 @@ async function openCam(mode) {
   camTitle();
   $('#camL').innerHTML = `<div class="who mute">${mode === 'key' ? 'วางกระดาษเฉลยให้สี่เหลี่ยมดำ 4 มุมตรงกรอบ' : 'วางสี่เหลี่ยมดำทั้ง 4 มุมให้ตรงกรอบมุมบนจอ'}</div>`;
   setTimeout(camLoop, 300);
+  requestAnimationFrame(camPaint);
+}
+// the preview is drawn by us with the same mapping the detector uses, so the guide always lines up
+function camPaint() {
+  if (!cam.run) return;
+  const v = $('#camV'), P = $('#camP'), W = P.clientWidth, H = P.clientHeight, vw = v.videoWidth, vh = v.videoHeight;
+  if (vw && W) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (P.width !== Math.round(W * dpr)) { P.width = Math.round(W * dpr); P.height = Math.round(H * dpr); }
+    const c = P.getContext('2d'), s = Math.max(W / vw, H / vh) * dpr;
+    c.drawImage(v, (P.width - vw * s) / 2, (P.height - vh * s) / 2, vw * s, vh * s);
+  }
+  requestAnimationFrame(camPaint);
 }
 function closeCam() {
   const wasScan = cam.mode === 'scan';
@@ -442,13 +483,13 @@ function capture(recheck) {
   const L = $('#camL'), s = STU[item.sid] || {};
   if (res === 'dup') {
     const old = results.find(z => z.sid === item.sid);
-    L.innerHTML = `<div class="lh"><div class="sc" style="color:var(--navy2)">${fmt(old.mc + (old.essay || 0))}</div><div class="who"><b>${esc(s.name || item.sid)}</b><br><span class="mute">ใบนี้ตรวจไว้แล้ว ไม่บันทึกซ้ำ</span></div></div>`;
+    L.innerHTML = `<div class="lh"><div class="sc" style="color:var(--navy2)">${old ? fmt(old.mc + (old.essay || 0)) : '–'}</div><div class="who"><b>${esc(s.name || item.sid)}</b><br><span class="mute">${old ? 'ใบนี้ตรวจไว้แล้ว ไม่บันทึกซ้ำ' : 'ใบนี้อยู่ในรายการรอตรวจแล้ว'}</span></div></div>`;
     beep(true); hint('เปลี่ยนแผ่นต่อไปได้เลย'); return;
   }
   queue.push(item); cam.n++; cam.last = item;
   beep(res === 'saved');
   const { mc } = scoreOf(cur, item.ans), ok = res === 'saved';
-  L.innerHTML = `<div class="lh"><div class="sc" style="color:${ok ? 'var(--ok)' : 'var(--warn)'}">${fmt(mc)}<small>/${fmt(cur.n * cur.pts)}</small></div><div class="who"><b>${esc(s.name || 'เลขประจำตัว ' + item.sid)}</b><br><span style="color:${ok ? 'var(--ok)' : 'var(--warn)'}">${ok ? esc(s.room + ' เลขที่ ' + s.no) + ' · บันทึกแล้ว ✓' : esc(item.why) + ' · เก็บไว้ตรวจเอง'}</span></div><button class="camEdit">แก้ใบนี้</button></div>
+  L.innerHTML = `<div class="lh"><div class="sc" style="color:${ok ? 'var(--ok)' : 'var(--warn)'}">${fmt(mc)}<small>/${fmt(cur.n * cur.pts)}</small></div><div class="who"><b>${esc(s.name || 'เลขประจำตัว ' + item.sid)}</b><br><span style="color:${ok ? 'var(--ok)' : 'var(--warn)'}">${ok ? esc(s.room + ' เลขที่ ' + s.no) + ' · บันทึกแล้ว ✓' : esc(item.why || 'ตรวจทานก่อนบันทึก') + ' · เก็บไว้ตรวจเอง'}</span></div><button class="camEdit">แก้ใบนี้</button></div>
     <div class="mini">${item.ans.map((a, i) => { const k = cur.key[i]; return `<i class="${a === k ? 'ok' : a < 0 ? 'wa' : 'no'}"><b>${i + 1}</b>${a >= 0 ? TH[a] : a === -2 ? 'ซ้อน' : a === -3 ? '?' : '–'}</i>`; }).join('')}</div>`;
   const C = $('#cam'); C.classList.add('flash'); setTimeout(() => C.classList.remove('flash'), 350);
   hint('ดูคำตอบด้านล่าง แล้วเปลี่ยนแผ่นต่อไปได้เลย'); camTitle();

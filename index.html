@@ -90,7 +90,8 @@ h3{font-size:16px;margin:14px 0 8px}
 
 /* camera */
 #cam{position:fixed;inset:0;background:#000;z-index:40;display:flex;flex-direction:column}
-#cam video,#cam canvas.ov{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#cam video{position:absolute;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none}
+#cam canvas.ov{position:absolute;inset:0;width:100%;height:100%}
 #cam .bar{position:relative;z-index:2;display:flex;gap:8px;align-items:center;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;background:linear-gradient(#000c,#0000)}
 #cam .bar button{background:#ffffff2e;min-height:44px}
 #cam .bar .t{flex:1;color:#fff;font-weight:600;font-size:15px;line-height:1.3}
@@ -326,6 +327,7 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;g
 <!-- live camera -->
 <div id="cam" class="hide" role="dialog" aria-label="กล้องตรวจอัตโนมัติ">
  <video id="camV" playsinline muted autoplay></video>
+ <canvas id="camP" class="ov"></canvas>
  <canvas id="camO" class="ov"></canvas>
  <div class="bar"><button id="camX" aria-label="ปิดกล้อง">✕ ปิด</button><div class="t" id="camT"></div><button id="camTorch" class="hide" aria-label="ไฟฉาย">ไฟฉาย</button></div>
  <div class="hint" id="camH">วางกระดาษให้สี่เหลี่ยมดำทั้ง 4 มุมตรงกรอบ</div>
@@ -341,7 +343,7 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;g
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <script src="tpl.js"></script>
 <script src="sgsbm.js?v=13"></script>
-<script src="omr.js?v=12"></script>
-<script type="module" src="app.js?v=12"></script>
+<script src="omr.js?v=13"></script>
+<script type="module" src="app.js?v=13"></script>
 </body>
 </html>
