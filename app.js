@@ -821,7 +821,7 @@ $('#aList').addEventListener('click', async e => {
   try { if (adminsOf().includes(b.dataset.e)) { const ad = adminsOf().filter(x => x !== b.dataset.e); await api.setConfig({ admins: ad }); cfg.admins = ad; } await api.delAllow(b.dataset.e); allow = allow.filter(a => a.id !== b.dataset.e); renderAllow(); msg('นำครูออกจากระบบแล้ว (คะแนนที่ตรวจไว้ยังอยู่)'); } catch (err) { msg('ลบไม่สำเร็จ'); }
 });
 $('#aInvite').addEventListener('click', async () => {
-  const t = `ชวนคุณครูใช้ระบบตรวจข้อสอบปัญญาวุธ\nเปิดลิงก์: ${SITE}?openExternalBrowser=1\nกด "เข้าสู่ระบบด้วย Gmail" ด้วย Gmail ที่แจ้งหัวหน้างานวัดผลไว้\nกระดาษคำตอบสำหรับพิมพ์: ${SITE}answer-sheet.pdf`;
+  const t = `ชวนคุณครูใช้ระบบตรวจข้อสอบปัญญาวุธ\nเปิดลิงก์: ${SITE}?openExternalBrowser=1\nกด "เข้าสู่ระบบด้วย Gmail" ด้วย Gmail ที่แจ้งหัวหน้างานวัดผลไว้\nกระดาษคำตอบสำหรับพิมพ์: ${SITE}answer-sheet.pdf (แบบ A5) หรือ ${SITE}answer-sheet-a4.pdf (แบบ A4 แนวนอน)`;
   try { await navigator.clipboard.writeText(t); msg('คัดลอกแล้ว วางในกลุ่ม LINE ครูได้เลย'); } catch (e) { msg('คัดลอกไม่ได้'); }
 });
 $('#aTermSave').addEventListener('click', async () => {
