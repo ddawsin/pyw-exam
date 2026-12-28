@@ -352,12 +352,54 @@ $('#camL').addEventListener('click', e => {
   if (!e.target.closest('.camEdit') || !cam.last) return;
   const it = cam.last; closeCam(); openItem(it);
 });
+/* Android phones have several back lenses; the browser may pick one with no flash (no torch button).
+   Find the back camera that has a torch once, remember it, and use it every time after. */
+const CAMKEY = 'pyw:camdev', isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function camConstraints(id) {
+  const v = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  if (id) v.deviceId = { exact: id }; else v.facingMode = { ideal: 'environment' };
+  return { audio: false, video: v };
+}
+async function hasTorch(track, wait) {
+  const t = () => { try { return !!(track.getCapabilities && track.getCapabilities().torch); } catch (e) { return false; } };
+  if (t()) return true;
+  for (let i = 0; i < 3; i++) { await new Promise(r => setTimeout(r, wait / 3)); if (track.readyState !== 'live') return false; if (t()) return true; }
+  return false;
+}
+async function openStream(id) {
+  try { return await navigator.mediaDevices.getUserMedia(camConstraints(id)); } catch (e) { if (id) return null; throw e; }
+}
+async function pickCamera() {
+  let saved = null; try { saved = localStorage.getItem(CAMKEY); } catch (e) { }
+  cam.stream = (saved && await openStream(saved)) || await openStream(null);
+  let tr = cam.stream.getVideoTracks()[0];
+  if (await hasTorch(tr, 450) || isIOS) return hasTorch(tr, 0);
+  // try the other back cameras
+  let devs = [];
+  try { devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch (e) { }
+  const curId = (tr.getSettings && tr.getSettings().deviceId) || '';
+  const front = /front|user|selfie|หน้า/i;
+  const cands = devs.filter(d => d.deviceId && d.deviceId !== curId && !front.test(d.label || ''));
+  for (const d of cands.slice(0, 5)) {
+    cam.stream.getTracks().forEach(t => t.stop());
+    const st = await openStream(d.deviceId);
+    if (!st) continue;
+    cam.stream = st; tr = st.getVideoTracks()[0];
+    const fm = (tr.getSettings && tr.getSettings().facingMode) || '';
+    if (fm !== 'user' && await hasTorch(tr, 450)) { try { localStorage.setItem(CAMKEY, d.deviceId); } catch (e) { } return true; }
+  }
+  // none has a torch: go back to the camera the browser chose first
+  cam.stream.getTracks().forEach(t => t.stop());
+  cam.stream = (curId && await openStream(curId)) || await openStream(null);
+  return false;
+}
 async function openCam(mode) {
   if (mode === 'scan' && !cur) { msg('สร้างหรือเลือกชุดข้อสอบก่อน'); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg('เบราว์เซอร์นี้เปิดกล้องสดไม่ได้ ใช้ปุ่มถ่ายด้วยแอปกล้องแทน', 5000); return; }
   try { cam.actx = cam.actx || new (window.AudioContext || window.webkitAudioContext)(); cam.actx.resume(); } catch (e) { }
   if (mode === 'scan') await ensureResults();
-  try { cam.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }); }
+  let torch = false;
+  try { torch = await pickCamera(); }
   catch (e) { msg('เปิดกล้องไม่ได้ อนุญาตการใช้กล้องในการตั้งค่าเบราว์เซอร์ก่อน', 5000); return; }
   $('#msg').classList.add('hide');
   // a fresh <video> each time: iPhone sometimes shrinks a reused one, which broke the frame guide
@@ -367,7 +409,7 @@ async function openCam(mode) {
   $('#cam').classList.remove('hide'); document.body.style.overflow = 'hidden';
   try { await v.play(); } catch (e) { }
   cam.track = cam.stream.getVideoTracks()[0];
-  let torch = false; try { torch = !!(cam.track.getCapabilities && cam.track.getCapabilities().torch); } catch (e) { }
+  if (!torch) torch = await hasTorch(cam.track, 600);
   $('#camTorch').classList.toggle('hide', !torch); $('#camTorch').classList.remove('on');
   Object.assign(cam, { mode, run: true, prev: null, stable: 0, lost: 0, locked: false, lastSid: null, n: 0, torch: false, last: null });
   camTitle();
