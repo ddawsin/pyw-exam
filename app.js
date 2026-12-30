@@ -613,6 +613,11 @@ function beep(ok) {
 document.addEventListener('visibilitychange', () => { if (document.hidden && cam.run) closeCam(); });
 
 /* ---------- results ---------- */
+function showStats(rows) {
+  const tot = rows.filter(r => r.res).map(r => r.total), avg = tot.length ? tot.reduce((a, b) => a + b, 0) / tot.length : 0;
+  $('#resStats').innerHTML = [['ตรวจแล้ว', `${tot.length}/${rows.length}`], ['เฉลี่ย', `${fmt(avg)}`], ['สูงสุด', tot.length ? fmt(Math.max(...tot)) : '–'], ['ต่ำสุด', tot.length ? fmt(Math.min(...tot)) : '–']]
+    .map(([a, b]) => `<div><span class="mute">${a}</span><b>${b}</b></div>`).join('');
+}
 async function renderRes() {
   const ex = exById($('#resEx').value);
   if (!ex) { $('#resTbl').innerHTML = '<tbody><tr><td class="mute">ยังไม่มีชุดข้อสอบ</td></tr></tbody>'; $('#resStats').innerHTML = ''; $('#resBars').innerHTML = ''; return; }
@@ -621,14 +626,12 @@ async function renderRes() {
   $('#resRoom').innerHTML = '<option value="">ทุกห้อง</option>' + rs.map(r => `<option value="${esc(r.name)}">${esc(r.name)}</option>`).join('');
   if (rs.some(r => r.name === sel)) $('#resRoom').value = sel;
   const room = $('#resRoom').value, rows = buildRows(ex, room);
-  const done = rows.filter(r => r.res), tot = done.map(r => r.total), full = ex.n * ex.pts + (ex.essayMax || 0);
-  const avg = tot.length ? tot.reduce((a, b) => a + b, 0) / tot.length : 0;
-  $('#resStats').innerHTML = [['ตรวจแล้ว', `${done.length}/${rows.length}`], ['เฉลี่ย', `${fmt(avg)}`], ['สูงสุด', tot.length ? fmt(Math.max(...tot)) : '–'], ['ต่ำสุด', tot.length ? fmt(Math.min(...tot)) : '–']]
-    .map(([a, b]) => `<div><span class="mute">${a}</span><b>${b}</b></div>`).join('');
+  const done = rows.filter(r => r.res), full = ex.n * ex.pts + (ex.essayMax || 0);
+  showStats(rows);
   $('#resCount').textContent = `เต็ม ${fmt(full)} คะแนน`;
   const es = ex.essayMax > 0;
   $('#resTbl').innerHTML = `<thead><tr><th>ห้อง</th><th>เลขที่</th><th>ชื่อ - สกุล</th><th class="num">ปรนัย</th>${es ? '<th class="num">อัตนัย</th>' : ''}<th class="num">รวม</th><th></th></tr></thead><tbody>` +
-    rows.map(r => `<tr class="${r.res ? '' : 'miss'}"><td>${esc(r.room)}</td><td>${esc(r.no)}</td><td>${esc(r.name)}${r.res ? '' : ' · ยังไม่ตรวจ'}</td><td class="num">${r.res ? fmt(r.res.mc) : ''}</td>${es ? `<td class="num">${r.res ? `<input type="number" step="0.5" min="0" max="${ex.essayMax}" inputmode="decimal" data-rid="${esc(r.res.id)}" value="${r.res.essay ?? ''}" aria-label="คะแนนอัตนัย ${esc(r.name)}">` : ''}</td>` : ''}<td class="num"><b>${r.res ? fmt(r.total) : ''}</b></td><td style="white-space:nowrap">${r.res && ex.owner === me.uid ? `<button class="ghost redit" data-rid="${esc(r.res.id)}" style="min-height:38px;padding:0 10px;margin-right:4px">แก้</button><button class="ghost rdel" data-rid="${esc(r.res.id)}" aria-label="ลบคะแนน ${esc(r.name)}" style="color:var(--red);min-height:38px;padding:0 10px;white-space:nowrap">ลบ</button>` : ''}</td></tr>`).join('') + '</tbody>';
+    rows.map(r => `<tr class="${r.res ? '' : 'miss'}"><td class="cr">${esc(r.room)}</td><td class="cn">${esc(r.no)}</td><td class="cm">${esc(r.name)}${r.res ? '' : ' · ยังไม่ตรวจ'}</td><td class="num cs" data-l="ปรนัย">${r.res ? fmt(r.res.mc) : ''}</td>${es ? `<td class="num cs" data-l="อัตนัย">${r.res ? `<input type="number" step="0.5" min="0" max="${ex.essayMax}" inputmode="decimal" data-rid="${esc(r.res.id)}" value="${r.res.essay ?? ''}" aria-label="คะแนนอัตนัย ${esc(r.name)}">` : ''}</td>` : ''}<td class="num cs" data-l="รวม"><b>${r.res ? fmt(r.total) : ''}</b></td><td class="ca" style="white-space:nowrap">${r.res && ex.owner === me.uid ? `<button class="ghost redit" data-rid="${esc(r.res.id)}" style="min-height:38px;padding:0 10px;margin-right:4px">แก้</button><button class="ghost rdel" data-rid="${esc(r.res.id)}" aria-label="ลบคะแนน ${esc(r.name)}" style="color:var(--red);min-height:38px;padding:0 10px;white-space:nowrap">ลบ</button>` : ''}</td></tr>`).join('') + '</tbody>';
   const it = itemStats(ex, done.map(r => r.res));
   $('#resBars').innerHTML = it.map((s, i) => `<div class="bar2"><span>ข้อ ${i + 1}</span><i class="${s.p < 0.3 ? 'lo' : ''}" style="width:${Math.max(2, s.p * 100)}%"></i><span>${Math.round(s.p * 100)}%</span></div>`).join('') || '<p class="mute">ยังไม่มีผลตรวจ</p>';
 }
@@ -652,12 +655,16 @@ $('#resTbl').addEventListener('click', async e => {
 });
 $('#resTbl').addEventListener('change', async e => {
   const inp = e.target.closest('input[data-rid]'); if (!inp) return;
-  const r = results.find(x => x.id === inp.dataset.rid), ex = exById(r.examId);
-  if (ex.owner !== me.uid) { msg('แก้ได้เฉพาะชุดข้อสอบของตัวเอง'); return; }
-  r.essay = inp.value === '' ? null : Math.min(ex.essayMax, Math.max(0, parseFloat(inp.value) || 0));
+  const r = results.find(x => x.id === inp.dataset.rid), ex = r && exById(r.examId); if (!ex) return;
+  if (ex.owner !== me.uid) { inp.value = r.essay ?? ''; msg('แก้ได้เฉพาะชุดข้อสอบของตัวเอง'); return; }
+  const typed = parseFloat(inp.value);
+  r.essay = inp.value === '' ? null : Math.min(ex.essayMax, Math.max(0, typed || 0));
+  inp.value = r.essay ?? '';
+  if (typed > ex.essayMax) msg(`อัตนัยเต็ม ${fmt(ex.essayMax)} คะแนน ปรับเป็น ${fmt(r.essay)} แล้ว`);
   const { id, ...rec } = r; api.putResult(id, rec).catch(() => msg('บันทึกไม่สำเร็จ'));
   bumpStat(ex, results);
   const tr = inp.closest('tr'); tr.querySelector('td:nth-last-child(2) b').textContent = fmt(r.mc + (r.essay || 0));
+  showStats(buildRows(ex, $('#resRoom').value));
 });
 function buildRows(ex, room, rs = results) {
   const res = {}; rs.forEach(r => res[r.sid] = r);

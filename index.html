@@ -34,7 +34,8 @@ header h1{font-size:17px;line-height:1.2;margin:0;font-weight:700;flex:1;white-s
 header small{display:block;font-size:12.5px;opacity:.85;font-weight:400;overflow:hidden;text-overflow:ellipsis}
 header .me{background:#ffffff1f;color:#fff;min-height:38px;padding:0 12px;font-size:14px;font-weight:500;max-width:42vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 nav{display:flex;gap:4px;max-width:980px;margin:10px auto 0}
-nav button{flex:1;background:transparent;border-radius:12px 12px 0 0;color:#cfd8f3;font-weight:600;min-height:46px;padding:0 4px;font-size:15px}
+nav button{flex:1;background:transparent;border-radius:12px 12px 0 0;color:#cfd8f3;font-weight:600;min-height:46px;padding:0 4px;font-size:15px;white-space:nowrap}
+@media(max-width:359px){nav{gap:0}nav button{font-size:13.5px}}
 nav button[aria-selected=true]{background:var(--bg);color:var(--ink)}
 main{max-width:980px;margin:auto;padding:16px 16px calc(28px + env(safe-area-inset-bottom))}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
@@ -118,7 +119,27 @@ tr.tg td{background:var(--soft);font-weight:700;color:var(--navy2)}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
 th{font-size:13px;color:var(--mute);font-weight:600}
 td.num,th.num{text-align:right}
-td input{width:72px;min-height:38px}
+td input[type=number]{width:72px;min-height:44px;padding:0 6px;text-align:center;-moz-appearance:textfield;appearance:textfield}
+td input[type=number]::-webkit-inner-spin-button,td input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+@media(max-width:640px){
+#resTbl{min-width:0}
+#resTbl,#resTbl tbody{display:block}
+#resTbl thead{display:none}
+#resTbl tbody tr{display:flex;flex-wrap:wrap;align-items:flex-end;gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--line)}
+#resTbl td{border:0;padding:0}
+#resTbl .cr,#resTbl .cn{color:var(--mute);font-size:14px;align-self:center}
+#resTbl .cn::before{content:"เลขที่ "}
+#resTbl .cm{flex:1 0 100%;font-size:16px;font-weight:600;white-space:normal}
+#resTbl .miss .cm{font-weight:400;font-size:15px}
+#resTbl .cs{text-align:left;font-size:18px;line-height:44px;min-width:44px}
+#resTbl .cs::before{content:attr(data-l);display:block;font-size:13px;line-height:1.3;margin-bottom:4px;color:var(--mute)}
+#resTbl .cs input{font-size:18px}
+#resTbl .ca{margin-left:auto}
+#resTbl .ca button{min-height:44px!important}
+#resTbl .miss .cs,#resTbl .miss .ca{display:none}
+}
+@media(max-width:359px){#resTbl .ca{order:1}#resTbl .cm{order:2}#resTbl .cs{order:3}}
+#review,#kGrid{scroll-margin-top:124px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
 .stats div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
 .stats b{display:block;font-size:26px}
@@ -209,7 +230,7 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;g
   <label>เลือกรูปจากคลัง<input id="fGal" type="file" accept="image/*" multiple></label>
   <label>ถ่ายด้วยแอปกล้อง<input id="fCam" type="file" accept="image/*" capture="environment"></label>
  </div>
- <label class="row mute" style="gap:8px;margin:12px 0 0"><input id="auto" type="checkbox" checked style="width:22px;height:22px">บันทึกอัตโนมัติเมื่ออ่านชัดเจน ใบที่มีปัญหาจะรอให้ตรวจเอง</label>
+ <label class="row mute" style="gap:10px;margin:12px 0 0;flex-wrap:nowrap;min-height:44px"><input id="auto" type="checkbox" checked style="width:24px;height:24px;margin:0;flex:none"><span>บันทึกอัตโนมัติเมื่ออ่านชัดเจน ใบที่มีปัญหาจะรอให้ตรวจเอง</span></label>
  <div id="queue" class="queue"></div>
  <div id="review" class="card hide" style="margin-top:12px">
   <div class="row" style="justify-content:space-between"><h2 style="margin:0">ตรวจสอบใบนี้</h2><span class="pill o" id="rvWhy"></span></div>
@@ -362,6 +383,6 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;g
 <script src="tpl.js?v=15"></script>
 <script src="sgsbm.js?v=13"></script>
 <script src="omr.js?v=15"></script>
-<script type="module" src="app.js?v=17"></script>
+<script type="module" src="app.js?v=18"></script>
 </body>
 </html>
