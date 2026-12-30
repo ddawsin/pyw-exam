@@ -730,6 +730,20 @@ $('#kScan').addEventListener('change', async e => {
   kKey = r.answers.map(a => (a >= 0 && a < chOf(kForm()) ? a : -1)); renderKey();
   msg(kKey.includes(-1) ? 'อ่านเฉลยแล้ว มีบางข้อว่าง ตรวจสอบก่อนบันทึก' : 'อ่านเฉลยครบแล้ว ตรวจแล้วกดบันทึก', 3500);
 });
+async function rescore(ex) {
+  const rs = await api.listResults(ex.id, me.uid).catch(() => []);
+  let k = 0;
+  for (const r of rs) {
+    if (!r.ans) continue;
+    const { c, mc } = scoreOf(ex, r.ans);
+    if (c === r.right && mc === r.mc) continue;
+    r.right = c; r.mc = mc;
+    const { id: rid, ...rec } = r;
+    await api.putResult(rid, rec); k++;
+  }
+  if (k) { bumpStat(ex, rs); if (ensureResults.for === ex.id) ensureResults.for = null; }
+  return k;
+}
 $('#kSave').addEventListener('click', async () => {
   const title = $('#kTitle').value.trim(), subject = $('#kSubj').value.trim(), code = $('#kCode').value.trim();
   if (!title || !subject) { msg('กรอกชื่อการสอบและชื่อวิชาก่อน'); return; }
@@ -741,7 +755,14 @@ $('#kSave').addEventListener('click', async () => {
     n: kKey.length, pts: +$('#kPts').value || 1, essayMax: +$('#kEs').value || 0, key: kKey.slice(), ...kForm(), updatedAt: Date.now(), createdAt: old ? old.createdAt : Date.now() };
   delete ex.id;
   $('#kSave').disabled = true;
-  try { await api.putExam(id, ex); LS.set('lastEx', id); LS.set('lastGrade', grade); await loadAll(); msg('บันทึกชุดข้อสอบแล้ว ไปที่แท็บตรวจได้เลย'); }
+  try {
+    await api.putExam(id, ex); LS.set('lastEx', id); LS.set('lastGrade', grade);
+    // answer key, points or number of questions changed: re-score every sheet already saved for this exam
+    let k = 0;
+    if (old && (JSON.stringify(old.key) !== JSON.stringify(ex.key) || old.pts !== ex.pts || old.n !== ex.n)) k = await rescore({ ...ex, id });
+    await loadAll();
+    msg(k ? `บันทึกชุดข้อสอบแล้ว · คำนวณคะแนนใหม่ตามเฉลยใหม่ ${k} คน` : 'บันทึกชุดข้อสอบแล้ว ไปที่แท็บตรวจได้เลย', k ? 5000 : 2500);
+  }
   catch (e) { console.error(e); msg('บันทึกไม่สำเร็จ'); }
   $('#kSave').disabled = false;
 });
