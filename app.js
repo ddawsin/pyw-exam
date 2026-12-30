@@ -1,6 +1,13 @@
 // ตรวจข้อสอบปัญญาวุธ — main app
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const TH = ['ก', 'ข', 'ค', 'ง'];
+const TH = ['ก', 'ข', 'ค', 'ง', 'จ'];
+// answer sheets: 'std' = A5 / A4-landscape (40 questions, 4 choices) · 'a4-100' = A4 portrait (100 questions, 4–5 choices)
+const SHEET100 = 'a4-100';
+const tplOf = ex => (ex && ex.sheet === SHEET100 ? window.TPL100 : TPL);
+const chOf = ex => (ex && ex.sheet === SHEET100 ? (ex.ch === 4 ? 4 : 5) : 4);
+const maxNOf = sheet => (sheet === SHEET100 ? 100 : 40);
+const kSheet = () => ($('#kSheet') ? $('#kSheet').value : 'std');
+const kForm = () => ({ sheet: kSheet(), ch: kSheet() === SHEET100 ? +$('#kCh').value : 4 });
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = v => (Math.round((+v || 0) * 100) / 100).toString();
 const msg = (t, ms = 2800) => { const m = $('#msg'); m.textContent = t; m.classList.remove('hide'); clearTimeout(msg.t); msg.t = setTimeout(() => m.classList.add('hide'), ms); };
@@ -162,7 +169,7 @@ async function addFiles(fl, inp) {
   await ensureResults();
   for (const f of files) {
     const item = { st: 'กำลังอ่าน…' }; queue.push(item); renderQueue();
-    try { const im = await loadImage(f); processRead(item, im, OMR.read(im.g, im.w, im.h, TPL, { nq: cur.n })); }
+    try { const im = await loadImage(f); processRead(item, im, OMR.read(im.g, im.w, im.h, tplOf(cur), { nq: cur.n })); }
     catch (err) { console.error(err); item.st = 'เปิดรูปไม่ได้'; item.bad = true; }
     renderQueue();
   }
@@ -302,7 +309,7 @@ function updScore(it) {
 }
 $('#rvGrid').addEventListener('click', e => {
   const b = e.target.closest('.q'); if (!b || !active) return;
-  const i = +b.dataset.i, a = active.ans[i]; active.ans[i] = a < 0 ? 0 : a === 3 ? -1 : a + 1;
+  const i = +b.dataset.i, a = active.ans[i]; active.ans[i] = a < 0 ? 0 : a >= chOf(cur) - 1 ? -1 : a + 1;
   updScore(active); drawReview(active);
 });
 $('#rvEs').addEventListener('input', () => active && updScore(active));
@@ -313,13 +320,13 @@ function drawReview(it) {
     const c = cv.getContext('2d'); c.drawImage(src, 0, 0);
     if (!it.r || !it.r.H) return;   // restored sheet: picture only
     const H0 = it.r.H, H = (x, y) => { const p = H0(x, y); return [p[0] * k, p[1] * k]; };
-    const rad = Math.hypot(...[0, 1].map(j => H(10 + TPL.r, 10)[j] - H(10, 10)[j]));
+    const TP = tplOf(cur), rad = Math.hypot(...[0, 1].map(j => H(10 + TP.r, 10)[j] - H(10, 10)[j]));
     c.lineWidth = Math.max(2, rad / 4);
     for (let i = 0; i < cur.n; i++) {
-      const a = it.ans[i], kk = cur.key[i], [kx, ky] = H(...TPL.q[i][kk]);
+      const a = it.ans[i], kk = cur.key[i], [kx, ky] = H(...TP.q[i][kk]);
       c.strokeStyle = a === kk ? '#14b85a' : '#1e6bff'; c.beginPath(); c.arc(kx, ky, rad * 1.25, 0, 7); c.stroke();
-      if (a >= 0 && a !== kk) { const [x, y] = H(...TPL.q[i][a]); c.strokeStyle = '#e0142f'; c.beginPath(); c.moveTo(x - rad, y - rad); c.lineTo(x + rad, y + rad); c.moveTo(x + rad, y - rad); c.lineTo(x - rad, y + rad); c.stroke(); }
-      if (a < 0) { const [x, y] = H(TPL.q[i][0][0] - 6, TPL.q[i][0][1]); c.fillStyle = '#ff9f0a'; c.beginPath(); c.arc(x, y, rad * 0.7, 0, 7); c.fill(); }
+      if (a >= 0 && a !== kk) { const [x, y] = H(...TP.q[i][a]); c.strokeStyle = '#e0142f'; c.beginPath(); c.moveTo(x - rad, y - rad); c.lineTo(x + rad, y + rad); c.moveTo(x + rad, y - rad); c.lineTo(x - rad, y + rad); c.stroke(); }
+      if (a < 0) { const [x, y] = H(TP.q[i][0][0] - 6, TP.q[i][0][1]); c.fillStyle = '#ff9f0a'; c.beginPath(); c.arc(x, y, rad * 0.7, 0, 7); c.fill(); }
     }
   };
   if (it.im) return paint(it.im.cv, 1);
@@ -515,7 +522,7 @@ function capture(recheck) {
   const v = $('#camV'); cam.lastFull = Date.now();
   const cv = toCanvas(v, v.videoWidth, v.videoHeight, 1600), im = { cv, g: grayOf(cv), w: cv.width, h: cv.height };
   if (cam.mode === 'key') return captureKey(im);
-  const r = OMR.read(im.g, im.w, im.h, TPL, { nq: cur.n });
+  const r = OMR.read(im.g, im.w, im.h, tplOf(cur), { nq: cur.n });
   if (!r.ok) { if (!recheck) { cam.stable = 0; hint('ยังอ่านไม่ได้ จัดกระดาษให้เรียบและมีแสงพอ'); } return; }
   if (recheck && r.id === cam.lastSid) return;           // same sheet still under the camera
   if (r.id.includes('?') && r.answers.filter(a => a >= 0).length < 3) { cam.stable = 0; return; }
@@ -537,13 +544,13 @@ function capture(recheck) {
   hint('ดูคำตอบด้านล่าง แล้วเปลี่ยนแผ่นต่อไปได้เลย'); camTitle();
 }
 function captureKey(im) {
-  const n = Math.min(40, Math.max(1, +$('#kN').value || 30));
-  const r = OMR.read(im.g, im.w, im.h, TPL, { nq: n });
+  const n = Math.min(maxNOf(kSheet()), Math.max(1, +$('#kN').value || 30));
+  const r = OMR.read(im.g, im.w, im.h, tplOf(kForm()), { nq: n });
   if (!r.ok) { cam.stable = 0; hint('ยังอ่านไม่ได้ จัดกระดาษให้เรียบและมีแสงพอ'); return; }
   const ans = r.answers.slice(0, n), got = ans.filter(a => a >= 0).length;
   if (got < Math.min(3, n)) { cam.stable = 0; hint('ไม่พบคำตอบที่ระบายไว้ ตรวจว่าระบายเฉลยแล้ว'); return; }
   beep(true);
-  kKey = ans.map(a => (a >= 0 ? a : -1)); renderKey(); closeCam();
+  kKey = ans.map(a => (a >= 0 && a < chOf(kForm()) ? a : -1)); renderKey(); closeCam();
   const miss = kKey.map((a, i) => a < 0 ? i + 1 : 0).filter(Boolean);
   msg(miss.length ? `อ่านเฉลยแล้ว ข้อ ${miss.join(', ')} ยังว่างหรือระบายซ้อน แตะเลือกเองก่อนบันทึก` : `อ่านเฉลยครบ ${n} ข้อแล้ว ตรวจทานแล้วกดบันทึกชุดข้อสอบ`, 5000);
   setTimeout(() => $('#kGrid').scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
@@ -618,7 +625,7 @@ function itemStats(ex, rs) {
   const sorted = [...rs].sort((a, b) => b.mc - a.mc), g = Math.max(1, Math.round(rs.length * 0.27)), hi = sorted.slice(0, g), lo = sorted.slice(-g);
   return Array.from({ length: ex.n }, (_, i) => {
     const ok = x => x.ans[i] === ex.key[i] ? 1 : 0;
-    return { p: rs.reduce((a, x) => a + ok(x), 0) / rs.length, r: (hi.reduce((a, x) => a + ok(x), 0) - lo.reduce((a, x) => a + ok(x), 0)) / g, opt: [0, 1, 2, 3].map(k => rs.filter(x => x.ans[i] === k).length), blank: rs.filter(x => x.ans[i] < 0).length };
+    return { p: rs.reduce((a, x) => a + ok(x), 0) / rs.length, r: (hi.reduce((a, x) => a + ok(x), 0) - lo.reduce((a, x) => a + ok(x), 0)) / g, opt: Array.from({ length: chOf(ex) }, (_, k) => rs.filter(x => x.ans[i] === k).length), blank: rs.filter(x => x.ans[i] < 0).length };
   });
 }
 
@@ -632,7 +639,7 @@ function examSheets(ex, rs) {
   const s1 = XLSX.utils.aoa_to_sheet(A); s1['!cols'] = [{ wch: 8 }, { wch: 6 }, { wch: 11 }, { wch: 30 }, { wch: 10 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 18 }];
   const B = [['ห้อง', 'เลขที่', 'ชื่อ - สกุล', ...Array.from({ length: ex.n }, (_, i) => 'ข้อ ' + (i + 1))], ['', '', 'เฉลย', ...ex.key.map(k => TH[k])]];
   done.forEach(r => B.push([r.room, r.no, r.name, ...r.res.ans.map((a, i) => a >= 0 ? (a === ex.key[i] ? TH[a] : TH[a] + ' ✗') : a === -2 ? 'ซ้อน' : '–')]));
-  const C = [['ข้อ', 'เฉลย', 'ตอบ ก', 'ตอบ ข', 'ตอบ ค', 'ตอบ ง', 'ไม่ตอบ/ซ้อน', 'ค่าความยาก p', 'อำนาจจำแนก r', 'แปลผล']];
+  const C = [['ข้อ', 'เฉลย', ...TH.slice(0, chOf(ex)).map(t => 'ตอบ ' + t), 'ไม่ตอบ/ซ้อน', 'ค่าความยาก p', 'อำนาจจำแนก r', 'แปลผล']];
   itemStats(ex, done.map(r => r.res)).forEach((s, i) => C.push([i + 1, TH[ex.key[i]], ...s.opt, s.blank, +s.p.toFixed(2), +s.r.toFixed(2), (s.p < 0.2 ? 'ยากมาก' : s.p > 0.8 ? 'ง่ายมาก' : 'ความยากพอเหมาะ') + (s.r < 0.2 ? ' · ควรปรับปรุง' : ' · ใช้ได้')]));
   return { s1, B: XLSX.utils.aoa_to_sheet(B), C: XLSX.utils.aoa_to_sheet(C), done, rows };
 }
@@ -691,26 +698,36 @@ function loadKeyForm() {
   const ex = exById($('#kEx').value);
   $('#kTitle').value = ex ? ex.title || '' : ''; $('#kSubj').value = ex ? ex.subject || '' : ''; $('#kCode').value = ex ? ex.code || '' : '';
   $('#kGrade').value = ex ? ex.grade : (LS.get('lastGrade') || 1);
+  $('#kSheet').value = ex && ex.sheet === SHEET100 ? SHEET100 : 'std'; $('#kCh').value = String(chOf(ex && ex.sheet === SHEET100 ? ex : { sheet: SHEET100 })); kSheetUI();
   $('#kN').value = ex ? ex.n : 30; $('#kPts').value = ex ? ex.pts : 1; $('#kEs').value = ex ? ex.essayMax || 0 : 0;
   kKey = ex ? ex.key.slice() : []; renderKey(); kRoomsRender(ex ? ex.rooms : null);
   $('#kDel').classList.toggle('hide', !ex); $('#kDelBox').classList.add('hide');
 }
 $('#kGrade').addEventListener('change', () => kRoomsRender(null));
-function renderKey() {
-  const n = Math.min(40, Math.max(1, +$('#kN').value || 30));
-  while (kKey.length < n) kKey.push(-1); kKey.length = n;
-  $('#kGrid').innerHTML = kKey.map((a, i) => `<div class="kr"><span>${i + 1}</span>${TH.map((t, k) => `<button data-i="${i}" data-k="${k}" class="${a === k ? 'on' : ''}" aria-label="ข้อ ${i + 1} ${t}" aria-pressed="${a === k}">${t}</button>`).join('')}</div>`).join('');
-  const c = [0, 1, 2, 3].map(k => kKey.filter(a => a === k).length);
-  $('#kDist').textContent = '· ' + TH.map((t, k) => `${t} ${c[k]}`).join(' · ');
+function kSheetUI() {
+  const big = kSheet() === SHEET100, mx = maxNOf(kSheet());
+  $('#kChBox').classList.toggle('hide', !big);
+  $('#kN').max = mx; $('#kNLbl').textContent = `จำนวนข้อปรนัย (สูงสุด ${mx})`;
+  if (+$('#kN').value > mx) $('#kN').value = mx;
 }
+function renderKey() {
+  const f = kForm(), n = Math.min(maxNOf(f.sheet), Math.max(1, +$('#kN').value || 30)), ch = chOf(f);
+  while (kKey.length < n) kKey.push(-1); kKey.length = n;
+  kKey = kKey.map(a => (a >= ch ? -1 : a));
+  $('#kGrid').innerHTML = kKey.map((a, i) => `<div class="kr"><span>${i + 1}</span>${TH.slice(0, ch).map((t, k) => `<button data-i="${i}" data-k="${k}" class="${a === k ? 'on' : ''}" aria-label="ข้อ ${i + 1} ${t}" aria-pressed="${a === k}">${t}</button>`).join('')}</div>`).join('');
+  const c = TH.slice(0, ch).map((t, k) => kKey.filter(a => a === k).length);
+  $('#kDist').textContent = '· ' + TH.slice(0, ch).map((t, k) => `${t} ${c[k]}`).join(' · ');
+}
+$('#kSheet').addEventListener('change', () => { kSheetUI(); renderKey(); });
+$('#kCh').addEventListener('change', renderKey);
 $('#kN').addEventListener('input', renderKey);
 $('#kGrid').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; kKey[+b.dataset.i] = +b.dataset.k; renderKey(); });
 $('#kNew').addEventListener('click', () => { $('#kEx').value = ''; loadKeyForm(); $('#kTitle').focus(); });
 $('#kScan').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  const im = await loadImage(f), r = OMR.read(im.g, im.w, im.h, TPL, { nq: +$('#kN').value || 30 });
+  const im = await loadImage(f), r = OMR.read(im.g, im.w, im.h, tplOf(kForm()), { nq: Math.min(maxNOf(kSheet()), +$('#kN').value || 30) });
   if (!r.ok) { msg('อ่านกระดาษไม่ได้ ถ่ายใหม่ให้เห็น 4 มุม'); return; }
-  kKey = r.answers.map(a => (a >= 0 ? a : -1)); renderKey();
+  kKey = r.answers.map(a => (a >= 0 && a < chOf(kForm()) ? a : -1)); renderKey();
   msg(kKey.includes(-1) ? 'อ่านเฉลยแล้ว มีบางข้อว่าง ตรวจสอบก่อนบันทึก' : 'อ่านเฉลยครบแล้ว ตรวจแล้วกดบันทึก', 3500);
 });
 $('#kSave').addEventListener('click', async () => {
@@ -721,7 +738,7 @@ $('#kSave').addEventListener('click', async () => {
   const sel = $$('#kRooms input:checked').map(i => i.value), allR = rooms.filter(r => +r.grade === grade).map(r => r.id);
   const id = old ? old.id : 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const ex = { ...(old || {}), owner: me.uid, ownerName: myName, ownerEmail: me.email, term: old ? old.term : term(), title, subject, code, grade, rooms: sel.length === allR.length ? [] : sel,
-    n: kKey.length, pts: +$('#kPts').value || 1, essayMax: +$('#kEs').value || 0, key: kKey.slice(), updatedAt: Date.now(), createdAt: old ? old.createdAt : Date.now() };
+    n: kKey.length, pts: +$('#kPts').value || 1, essayMax: +$('#kEs').value || 0, key: kKey.slice(), ...kForm(), updatedAt: Date.now(), createdAt: old ? old.createdAt : Date.now() };
   delete ex.id;
   $('#kSave').disabled = true;
   try { await api.putExam(id, ex); LS.set('lastEx', id); LS.set('lastGrade', grade); await loadAll(); msg('บันทึกชุดข้อสอบแล้ว ไปที่แท็บตรวจได้เลย'); }
@@ -863,7 +880,7 @@ $('#aList').addEventListener('click', async e => {
   try { if (adminsOf().includes(b.dataset.e)) { const ad = adminsOf().filter(x => x !== b.dataset.e); await api.setConfig({ admins: ad }); cfg.admins = ad; } await api.delAllow(b.dataset.e); allow = allow.filter(a => a.id !== b.dataset.e); renderAllow(); msg('นำครูออกจากระบบแล้ว (คะแนนที่ตรวจไว้ยังอยู่)'); } catch (err) { msg('ลบไม่สำเร็จ'); }
 });
 $('#aInvite').addEventListener('click', async () => {
-  const t = `ชวนคุณครูใช้ระบบตรวจข้อสอบปัญญาวุธ\nเปิดลิงก์: ${SITE}?openExternalBrowser=1\nกด "เข้าสู่ระบบด้วย Gmail" ด้วย Gmail ที่แจ้งหัวหน้างานวัดผลไว้\nกระดาษคำตอบสำหรับพิมพ์: ${SITE}answer-sheet.pdf (แบบ A5) หรือ ${SITE}answer-sheet-a4.pdf (แบบ A4 แนวนอน)`;
+  const t = `ชวนคุณครูใช้ระบบตรวจข้อสอบปัญญาวุธ\nเปิดลิงก์: ${SITE}?openExternalBrowser=1\nกด "เข้าสู่ระบบด้วย Gmail" ด้วย Gmail ที่แจ้งหัวหน้างานวัดผลไว้\nกระดาษคำตอบสำหรับพิมพ์: ${SITE}answer-sheet.pdf (แบบ A5) หรือ ${SITE}answer-sheet-a4.pdf (แบบ A4 แนวนอน) หรือ ${SITE}answer-sheet-100.pdf (แบบ A4 100 ข้อ 5 ตัวเลือก)`;
   try { await navigator.clipboard.writeText(t); msg('คัดลอกแล้ว วางในกลุ่ม LINE ครูได้เลย'); } catch (e) { msg('คัดลอกไม่ได้'); }
 });
 $('#aTermSave').addEventListener('click', async () => {
