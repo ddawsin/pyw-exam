@@ -27,7 +27,7 @@ const api = window.__MOCK_API__ || (await import('./fb.js')).api;
 let me = null, cfg = null, isAdmin = false, isOwner = false, myName = '';
 const MAX_EXTRA_ADMINS = 4; // ผู้ดูแลหลัก 1 + ผู้ดูแลเพิ่มอีกไม่เกิน 4 = รวมไม่เกิน 5 คน
 const adminsOf = () => (cfg && cfg.admins) || [];
-let rooms = [], exams = [], results = [], cur = null;
+let rooms = [], exams = [], results = [], cur = null, bank = [];
 
 function show(v) { ['#vLoad', '#vLogin', '#vSetup', '#vDenied', '#vApp'].forEach(s => $(s).classList.toggle('hide', s !== v)); }
 
@@ -97,14 +97,18 @@ const roomsOf = ex => rooms.filter(r => +r.grade === +ex.grade && (!ex.rooms || 
 
 async function loadAll() {
   [rooms, exams] = await Promise.all([api.listRooms(), api.listMyExams(me.uid)]);
+  // shared exam sets live beside the rosters: teachers can read them, only admins can write them
+  bank = rooms.filter(r => r.kind === 'bank').sort((a, b) => (a.grade - b.grade) || (a.title || '').localeCompare(b.title || '', 'th'));
+  rooms = rooms.filter(r => r.kind !== 'bank');
   rooms.forEach(r => r.students = (r.students || []).map(s => Array.isArray(s) ? { no: s[0], id: s[1], name: s[2] } : s));
   rooms.sort((a, b) => (a.grade - b.grade) || ((a.room || 0) - (b.room || 0)) || a.name.localeCompare(b.name, 'th'));
   exams.sort((a, b) => ((b.term === term()) - (a.term === term())) || (a.grade - b.grade) || exLabel(a).localeCompare(exLabel(b), 'th'));
   indexStudents();
-  fillExamSelects();
+  await syncBank();
+  fillExamSelects(); renderBank();
   $('#hSub').textContent = `ภาคเรียน ${term()} · ${cur ? exLabel(cur) : 'ยังไม่ได้เลือกชุดข้อสอบ'}`;
   if (!loadAll.done) { loadAll.done = true; ensureResults().then(restorePending); }
-  if (isAdmin) { renderRooms(); renderAllow(); }
+  if (isAdmin) { renderRooms(); renderAllow(); renderBankAdmin(); }
 }
 async function loadResults(ex) {
   results = ex.owner === me.uid ? await api.listResults(ex.id, me.uid) : await api.listResultsAdmin(ex.id);
@@ -118,16 +122,58 @@ function fillExamSelects() {
   cur = exById($('#exSel').value) || null;
   $('#noEx').classList.toggle('hide', !!exams.length);
   $('#bCam').disabled = !cur;
-  loadKeyForm();
+  bankEdit = null; loadKeyForm();
 }
 ['#exSel', '#resEx', '#kEx'].forEach(s => $(s).addEventListener('change', e => {
   const v = e.target.value;
   if (v) { LS.set('lastEx', v); ['#exSel', '#resEx', '#kEx'].forEach(t => { if (exById(v)) $(t).value = v; }); cur = exById(v); }
-  loadKeyForm();
+  bankEdit = null; loadKeyForm();
   $('#hSub').textContent = `ภาคเรียน ${term()} · ${cur ? exLabel(cur) : ''}`;
   if (s === '#exSel') { queue = []; active = null; $('#review').classList.add('hide'); renderQueue(); restorePending(); }
   if (!$('#tRes').classList.contains('hide')) renderRes();
 }));
+
+/* ---------- shared exam sets (ชุดข้อสอบกลาง): the admin prepares the key once, every teacher taps to use it ---------- */
+const bankNow = () => bank.filter(b => b.term === term());
+const bankOpen = b => !b.openAt || Date.now() >= b.openAt;
+const bankName = b => `${b.title} ม.${b.grade}`;
+const when = t => new Date(t).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }) + ' น.';
+const fromBank = b => ({ title: b.title, subject: b.subject, code: b.code || '', grade: b.grade, n: b.n, pts: b.pts, essayMax: b.essayMax || 0, key: b.key.slice(), sheet: b.sheet || 'std', ch: b.ch || 4, bankId: b.id, bankAt: b.updatedAt });
+const myCopy = b => exams.find(e => e.bankId === b.id && e.owner === me.uid);
+function renderBank() {
+  const L = bankNow(); $('#bankBox').classList.toggle('hide', !L.length);
+  if (!exams.length) $('#noEx').innerHTML = L.length ? 'แตะชั้นที่คุมสอบในช่อง <b>ชุดข้อสอบกลาง</b> ด้านล่าง' : 'ยังไม่มีชุดข้อสอบ ไปที่แท็บ <b>ชุดข้อสอบ</b> เพื่อสร้างและใส่เฉลยก่อน';
+  $('#bankList').innerHTML = L.map(b => { const mine = myCopy(b), on = cur && mine && cur.id === mine.id, open = bankOpen(b);
+    return `<button class="${on ? '' : 'ghost'} bk" data-id="${esc(b.id)}" ${open ? '' : 'disabled'} style="min-height:48px;padding:4px 14px;text-align:left;line-height:1.3">ม.${b.grade} ${on ? '✓' : ''}<br><span style="font-size:13px;font-weight:500">${esc(b.title)}${open ? '' : '<br>เปิดใช้ ' + when(b.openAt)}</span></button>`; }).join('');
+}
+setInterval(() => { if (bank.some(x => x.openAt) && $('#bankList .bk:disabled')) renderBank(); }, 20000);   // unlock on time without a reload
+$('#bankList').addEventListener('click', async e => {
+  const el = e.target.closest('.bk'), b = el && bank.find(x => x.id === el.dataset.id); if (!b || !bankOpen(b)) return;
+  let ex = myCopy(b);
+  if (!ex) {
+    el.disabled = true;
+    const id = b.id + '_' + me.uid, rec = { ...fromBank(b), owner: me.uid, ownerName: myName, ownerEmail: me.email, term: b.term, rooms: [], createdAt: Date.now(), updatedAt: Date.now() };
+    try { await api.putExam(id, rec); } catch (err) { console.error(err); el.disabled = false; msg('เปิดชุดข้อสอบกลางไม่สำเร็จ ตรวจอินเทอร์เน็ต', 4000); return; }
+    ex = { id, ...rec }; exams.push(ex);
+  }
+  LS.set('lastEx', ex.id); queue = []; active = null; $('#review').classList.add('hide');
+  fillExamSelects(); renderBank(); renderQueue(); restorePending();
+  $('#hSub').textContent = `ภาคเรียน ${term()} · ${exLabel(cur)}`;
+  msg(`พร้อมตรวจ ${bankName(b)} · เฉลยใส่ให้แล้ว กดเปิดกล้องได้เลย`, 4000);
+});
+// when the admin corrects a shared key, every copy follows and saved sheets are scored again
+async function syncBank() {
+  for (const ex of exams) {
+    const b = ex.bankId && bank.find(x => x.id === ex.bankId); if (!b || !(b.updatedAt > (ex.bankAt || 0))) continue;
+    const { id, ...old } = ex, rec = { ...old, ...fromBank(b), updatedAt: Date.now() };
+    try {
+      const changed = rec.pts !== ex.pts || rec.key.join() !== ex.key.join();
+      if (changed) await rescore({ ...rec, id }, true);   // throws when offline, so the copy stays marked as out of date and is retried
+      await api.putExam(id, rec); Object.assign(ex, rec);
+      if (changed) msg(`งานวัดผลแก้เฉลย ${bankName(b)} ระบบคิดคะแนนใหม่ให้แล้ว`, 5000);
+    } catch (e) { console.error(e); }
+  }
+}
 
 /* ---------- tabs ---------- */
 $$('nav button').forEach(b => b.addEventListener('click', () => {
@@ -592,7 +638,7 @@ $('#resTbl').addEventListener('click', async e => {
   if (ed) {
     const r = results.find(x => x.id === ed.dataset.rid), ex = r && exById(r.examId); if (!ex) return;
     LS.set('lastEx', ex.id); ['#exSel', '#resEx', '#kEx'].forEach(t => $(t).value = ex.id);
-    if (!cur || cur.id !== ex.id) { cur = ex; queue = []; active = null; loadKeyForm(); }
+    if (!cur || cur.id !== ex.id) { cur = ex; queue = []; active = null; bankEdit = null; loadKeyForm(); }
     ensureResults.for = ex.id;
     const it = { r: { ok: true }, ans: r.ans.slice(), sid: r.sid, essay: r.essay, done: true, st: 'กำลังแก้ไข' };
     queue.push(it); $$('nav button')[0].click(); openItem(it); return;
@@ -694,14 +740,21 @@ function kRoomsRender(sel) {
   const g = +$('#kGrade').value, rs = rooms.filter(r => +r.grade === g);
   $('#kRooms').innerHTML = rs.map(r => `<label><input type="checkbox" value="${esc(r.id)}" ${!sel || !sel.length || sel.includes(r.id) ? 'checked' : ''}>${esc(r.name)} <span class="mute">${r.students.length} คน</span></label>`).join('') || '<span class="mute">ยังไม่มีรายชื่อนักเรียนชั้นนี้ (หัวหน้างานวัดผลนำเข้าได้ที่แท็บผู้ดูแล)</span>';
 }
+let bankEdit = null;   // shared set being corrected by an admin
 function loadKeyForm() {
-  const ex = exById($('#kEx').value);
+  const ex = bankEdit || exById($('#kEx').value);
   $('#kTitle').value = ex ? ex.title || '' : ''; $('#kSubj').value = ex ? ex.subject || '' : ''; $('#kCode').value = ex ? ex.code || '' : '';
   $('#kGrade').value = ex ? ex.grade : (LS.get('lastGrade') || 1);
   $('#kSheet').value = ex && ex.sheet === SHEET100 ? SHEET100 : 'std'; $('#kCh').value = String(chOf(ex && ex.sheet === SHEET100 ? ex : { sheet: SHEET100 })); kSheetUI();
   $('#kN').value = ex ? ex.n : 30; $('#kPts').value = ex ? ex.pts : 1; $('#kEs').value = ex ? ex.essayMax || 0 : 0;
   kKey = ex ? ex.key.slice() : []; renderKey(); kRoomsRender(ex ? ex.rooms : null);
-  $('#kDel').classList.toggle('hide', !ex); $('#kDelBox').classList.add('hide');
+  $('#kDel').classList.toggle('hide', !ex || !!bankEdit); $('#kDelBox').classList.add('hide');
+  $('#kShareBox').classList.toggle('hide', !(isAdmin && ex && !ex.bankId && !bankEdit));
+  $('#kShare').textContent = ex && bank.some(b => b.id === 'bank_' + ex.id) ? 'อัปเดตชุดข้อสอบกลางให้ตรงกับชุดนี้' : 'แชร์เป็นชุดข้อสอบกลาง ให้ครูทุกคนเลือกใช้';
+  $('#kBankNote').classList.toggle('hide', !(bankEdit || (ex && ex.bankId)));
+  $('#kBankNote').innerHTML = bankEdit ? `<b>กำลังแก้ชุดข้อสอบกลาง ${esc(bankName(bankEdit))}</b> บันทึกแล้วคะแนนของครูทุกคนจะคิดใหม่เมื่อเปิดแอปครั้งถัดไป` : 'ชุดนี้มาจากชุดข้อสอบกลาง' + (isAdmin ? ' แก้เฉลยได้ที่แท็บผู้ดูแล' : ' ถ้าเฉลยผิดแจ้งงานวัดผล');
+  ['#kGrade', '#kSheet'].forEach(q => $(q).disabled = !!bankEdit);
+  $('#kSave').textContent = bankEdit ? 'บันทึกชุดข้อสอบกลาง' : 'บันทึกชุดข้อสอบ'; $('#kSave').disabled = !!(ex && ex.bankId);
 }
 $('#kGrade').addEventListener('change', () => kRoomsRender(null));
 function kSheetUI() {
@@ -722,7 +775,7 @@ $('#kSheet').addEventListener('change', () => { kSheetUI(); renderKey(); });
 $('#kCh').addEventListener('change', renderKey);
 $('#kN').addEventListener('input', renderKey);
 $('#kGrid').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; kKey[+b.dataset.i] = +b.dataset.k; renderKey(); });
-$('#kNew').addEventListener('click', () => { $('#kEx').value = ''; loadKeyForm(); $('#kTitle').focus(); });
+$('#kNew').addEventListener('click', () => { bankEdit = null; $('#kEx').value = ''; loadKeyForm(); $('#kTitle').focus(); });
 $('#kScan').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   const im = await loadImage(f), r = OMR.read(im.g, im.w, im.h, tplOf(kForm()), { nq: Math.min(maxNOf(kSheet()), +$('#kN').value || 30) });
@@ -730,8 +783,8 @@ $('#kScan').addEventListener('change', async e => {
   kKey = r.answers.map(a => (a >= 0 && a < chOf(kForm()) ? a : -1)); renderKey();
   msg(kKey.includes(-1) ? 'อ่านเฉลยแล้ว มีบางข้อว่าง ตรวจสอบก่อนบันทึก' : 'อ่านเฉลยครบแล้ว ตรวจแล้วกดบันทึก', 3500);
 });
-async function rescore(ex) {
-  const rs = await api.listResults(ex.id, me.uid).catch(() => []);
+async function rescore(ex, strict) {
+  const rs = await api.listResults(ex.id, me.uid).catch(e => { if (strict) throw e; return []; });
   let k = 0;
   for (const r of rs) {
     if (!r.ans) continue;
@@ -748,6 +801,14 @@ $('#kSave').addEventListener('click', async () => {
   const title = $('#kTitle').value.trim(), subject = $('#kSubj').value.trim(), code = $('#kCode').value.trim();
   if (!title || !subject) { msg('กรอกชื่อการสอบและชื่อวิชาก่อน'); return; }
   if (kKey.includes(-1)) { msg(`ยังไม่ได้เลือกเฉลยข้อ ${kKey.indexOf(-1) + 1}`); return; }
+  if (bankEdit) {
+    const { id, ...v } = bankEdit; $('#kSave').disabled = true;
+    try {
+      await api.putRoom(id, { ...v, title, subject, code, n: kKey.length, pts: +$('#kPts').value || 1, essayMax: +$('#kEs').value || 0, key: kKey.slice(), by: myName, updatedAt: Date.now() });
+      bankEdit = null; await loadAll(); loadKeyForm(); msg('บันทึกชุดข้อสอบกลางแล้ว', 3500);
+    } catch (e) { console.error(e); $('#kSave').disabled = false; msg('บันทึกไม่สำเร็จ'); }
+    return;
+  }
   const old = exById($('#kEx').value), grade = +$('#kGrade').value;
   const sel = $$('#kRooms input:checked').map(i => i.value), allR = rooms.filter(r => +r.grade === grade).map(r => r.id);
   const id = old ? old.id : 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -764,7 +825,15 @@ $('#kSave').addEventListener('click', async () => {
     msg(k ? `บันทึกชุดข้อสอบแล้ว · คำนวณคะแนนใหม่ตามเฉลยใหม่ ${k} คน` : 'บันทึกชุดข้อสอบแล้ว ไปที่แท็บตรวจได้เลย', k ? 5000 : 2500);
   }
   catch (e) { console.error(e); msg('บันทึกไม่สำเร็จ'); }
-  $('#kSave').disabled = false;
+  $('#kSave').disabled = !!(exById($('#kEx').value) || {}).bankId;
+});
+$('#kShare').addEventListener('click', async () => {
+  const ex = exById($('#kEx').value); if (!ex || !isAdmin) return;
+  const id = 'bank_' + ex.id, old = bank.find(b => b.id === id);
+  try {
+    await api.putRoom(id, { kind: 'bank', name: 'ชุดข้อสอบกลาง', students: [], title: ex.title, subject: ex.subject, code: ex.code || '', grade: ex.grade, term: ex.term, n: ex.n, pts: ex.pts, essayMax: ex.essayMax || 0, key: ex.key.slice(), sheet: ex.sheet || 'std', ch: ex.ch || 4, report: (old && old.report) || '', openAt: (old && old.openAt) || 0, by: myName, updatedAt: Date.now() });
+    await loadAll(); msg('ครูทุกคนเลือกชุดนี้ได้แล้วในหน้า "ตรวจ"', 4000);
+  } catch (e) { console.error(e); msg('แชร์ไม่สำเร็จ'); }
 });
 let delIds = [];
 $('#kDel').addEventListener('click', async () => {
@@ -864,6 +933,59 @@ async function schoolExport(doShare) {
 $('#aXls').addEventListener('click', () => schoolExport(false));
 $('#aShare').addEventListener('click', () => schoolExport(true));
 
+/* shared sets: admin list, unlock, delete, screening summary */
+function renderBankAdmin() {
+  const L = bankNow();
+  $('#bList').innerHTML = L.length ? L.map(b => `<div class="it" style="flex-wrap:wrap"><div style="flex:1 1 180px"><b>${esc(bankName(b))}</b><br><span class="pill ${bankOpen(b) ? 'g' : 'o'}">${bankOpen(b) ? 'ครูใช้ได้แล้ว' : 'เปิดเอง ' + when(b.openAt)}</span></div><div class="row" style="flex:none;gap:6px">${bankOpen(b) ? '' : `<button class="ghost bNow" data-id="${esc(b.id)}" style="min-height:38px;padding:0 10px">เปิดเลย</button>`}<button class="ghost bEdit" data-id="${esc(b.id)}" style="min-height:38px;padding:0 10px">ดู/แก้เฉลย</button><button class="ghost bDel" data-id="${esc(b.id)}" style="color:var(--red);min-height:38px;padding:0 10px">ลบ</button></div></div>`).join('') : '<p class="mute" style="margin:0">ภาคเรียนนี้ยังไม่มีชุดข้อสอบกลาง</p>';
+  $('#bRep').classList.toggle('hide', !L.some(b => b.report === 'rw'));
+}
+$('#bList').addEventListener('click', async e => {
+  const el = e.target.closest('button'), b = el && bank.find(x => x.id === el.dataset.id); if (!b) return;
+  if (el.classList.contains('bEdit')) { $('nav button[data-t=tKey]').click(); $('#kEx').value = ''; bankEdit = b; loadKeyForm(); return; }
+  if (el.classList.contains('bDel') && !el.dataset.arm) { el.dataset.arm = 1; el.textContent = 'ยืนยันลบ'; el.style.background = 'var(--red)'; el.style.color = '#fff'; return; }
+  el.disabled = true;
+  try {
+    if (el.classList.contains('bDel')) { await api.delRoom(b.id); msg('ลบชุดกลางแล้ว (คะแนนที่ครูตรวจไว้ยังอยู่)', 4000); }
+    else { const { id, ...v } = b; await api.putRoom(id, { ...v, openAt: 0 }); msg('เปิดให้ครูใช้แล้ว'); }
+    await loadAll();
+  } catch (err) { console.error(err); el.disabled = false; msg('ทำรายการไม่สำเร็จ'); }
+});
+// screening workbook: reading scores from every teacher's scans, blank writing columns that add up and grade themselves
+const RW = [['การตั้งชื่อเรื่อง', 5], ['เนื้อหา', 15], ['การใช้ภาษา', 4], ['ความเรียบร้อย', 3], ['การเขียนสะกดคำ', 5]];
+async function screeningBook() {
+  const L = bankNow().filter(b => b.report === 'rw'), all = (await api.listAllExams()).filter(e => L.some(b => b.id === e.bankId)), best = {};
+  for (const ex of all) for (const r of await api.listResultsAdmin(ex.id)) { const o = best[r.sid]; if (!STU[r.sid] || +STU[r.sid].grade !== +ex.grade) continue; if (!o || r.at > o.at) best[r.sid] = r; }
+  const wb = XLSX.utils.book_new(), S = [[`สรุปผลการคัดกรองความสามารถในการอ่านและการเขียน ภาคเรียนที่ ${term()}`], ['โรงเรียนปัญญาวุธ'], [], ['ชั้น', 'นักเรียน', 'มีคะแนนอ่าน', 'มีคะแนนเขียน', 'ดีมาก', 'ดี', 'พอใช้', 'ปรับปรุง']];
+  const lvl = (c, max) => `IF(${c}/${max}>=0.75,"ดีมาก",IF(${c}/${max}>=0.5,"ดี",IF(${c}/${max}>=0.25,"พอใช้","ปรับปรุง")))`, sheets = [];
+  for (const rm of rooms.filter(r => L.some(b => +b.grade === +r.grade))) {
+    const b = L.find(x => +x.grade === +rm.grade), full = b.n * b.pts;
+    const A = [[`แบบสรุปผลการคัดกรองความสามารถในการอ่านและการเขียน ชั้น ${rm.name} ภาคเรียนที่ ${term()}`], ['กรอกเฉพาะช่องคะแนนการเขียน 5 ช่อง ระบบรวมคะแนนและแปลผลให้เอง'], [],
+      ['เลขที่', 'เลขประจำตัว', 'ชื่อ - สกุล', `การอ่าน (${full})`, 'แปลผลอ่าน', ...RW.map(r => `${r[0]} (${r[1]})`), 'รวมเขียน (32)', 'แปลผลเขียน', `รวม 2 ฉบับ (${full + 32})`, 'แปลผลรวม']];
+    const st = rm.students.slice().sort((a, c) => a.no - c.no), f0 = 5, f1 = 4 + st.length;
+    st.forEach((s, i) => { const n = f0 + i, r = best[s.id];
+      A.push([s.no, s.id, s.name, r ? r.mc : null, { t: 's', v: '', f: `IF(D${n}="","",${lvl('D' + n, full)})` }, null, null, null, null, null,
+        { t: 's', v: '', f: `IF(COUNT(F${n}:J${n})<5,"",SUM(F${n}:J${n}))` }, { t: 's', v: '', f: `IF(K${n}="","",${lvl('K' + n, 32)})` },
+        { t: 's', v: '', f: `IF(OR(D${n}="",K${n}=""),"",D${n}+K${n})` }, { t: 's', v: '', f: `IF(M${n}="","",${lvl('M' + n, full + 32)})` }]); });
+    const ws = XLSX.utils.aoa_to_sheet(A), sn = rm.name.replace('/', '-').replace('ม.', 'ม');
+    ws['!cols'] = [6, 11, 28, 11, 11, 15, 11, 13, 14, 17, 12, 12, 14, 11].map(w => ({ wch: w })); sheets.push([ws, sn]);
+    const q = `'${sn}'!`, cnt = v => ({ t: 'n', f: `COUNTIF(${q}N${f0}:N${f1},"${v}")` });
+    S.push([rm.name, st.length, { t: 'n', f: `COUNT(${q}D${f0}:D${f1})` }, { t: 'n', f: `COUNT(${q}K${f0}:K${f1})` }, cnt('ดีมาก'), cnt('ดี'), cnt('พอใช้'), cnt('ปรับปรุง')]);
+  }
+  const last = S.length; S.push(['รวม', ...'BCDEFGH'.split('').map(c => ({ t: 'n', f: `SUM(${c}5:${c}${last})` }))]);
+  const s0 = XLSX.utils.aoa_to_sheet(S); s0['!cols'] = [10, 10, 14, 14, 9, 9, 9, 10].map(w => ({ wch: w }));
+  XLSX.utils.book_append_sheet(wb, s0, 'สรุป'); sheets.forEach(([w, n]) => XLSX.utils.book_append_sheet(wb, w, n));
+  return wb;
+}
+let repFile = null;   // built on the first tap, saved or shared on the second (phones need a fresh tap to share)
+$('#bRep').addEventListener('click', async () => {
+  const b = $('#bRep'); if (!XL()) return;
+  if (repFile) { const f = repFile; repFile = null; b.textContent = 'สรุปผลคัดกรองอ่าน-เขียน (Excel)'; share(f, 'สรุปผลคัดกรอง'); return; }
+  b.disabled = true; b.textContent = 'กำลังรวมคะแนน…';
+  try { repFile = toFile(await screeningBook(), safeName('สรุปผลคัดกรองการอ่านการเขียน ' + term().replace('/', '-')) + '.xlsx'); b.textContent = 'ไฟล์พร้อมแล้ว · แตะเพื่อบันทึกหรือแชร์'; }
+  catch (e) { console.error(e); b.textContent = 'สรุปผลคัดกรองอ่าน-เขียน (Excel)'; msg('สร้างไฟล์ไม่สำเร็จ ลองอีกครั้ง'); }
+  b.disabled = false;
+});
+
 function renderAllow() {
   const ad = adminsOf();
   const role = a => a.id === cfg.adminEmail ? 'owner' : ad.includes(a.id) ? 'admin' : 'teacher';
@@ -941,15 +1063,19 @@ $('#rTpl').addEventListener('click', () => {
   });
   download(toFile(wb, 'แบบฟอร์มนำเข้ารายชื่อนักเรียน.xlsx'));
 });
-$('#aSeed').addEventListener('change', async e => {
+['#aSeed', '#bFile'].forEach(q => $(q).addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
-    const d = JSON.parse(await f.text()); let nr = 0, ne = 0;
+    const d = JSON.parse(await f.text()); let nr = 0, ne = 0, nb = 0;
     for (const r of d.rooms || []) { await api.putRoom(r.id, { name: r.name, grade: r.grade, room: r.room, students: r.students, updatedAt: Date.now() }); nr++; }
     for (const x of d.exams || []) {
       const id = x.id || 'x' + Date.now().toString(36) + ne;
       await api.putExam(id, { owner: me.uid, ownerName: myName, ownerEmail: me.email, term: x.term || term(), title: x.title, subject: x.subject, code: x.code, grade: x.grade, rooms: [], n: x.key.length, pts: x.pts, essayMax: x.essayMax || 0, key: x.key, createdAt: Date.now(), updatedAt: Date.now() }); ne++;
     }
-    await loadAll(); msg(`นำเข้ารายชื่อ ${nr} ห้อง และชุดข้อสอบ ${ne} ชุดแล้ว`, 4000);
+    for (const x of d.bank || []) {
+      if (!Array.isArray(x.key) || !x.key.length || x.key.some(k => !(k >= 0 && k <= 4))) throw new Error('bad key');
+      await api.putRoom('bank_' + x.id, { kind: 'bank', name: 'ชุดข้อสอบกลาง', students: [], title: x.title, subject: x.subject, code: x.code || '', grade: x.grade, term: x.term || term(), n: x.key.length, pts: x.pts || 1, essayMax: x.essayMax || 0, key: x.key, sheet: x.sheet || 'std', ch: x.ch || 4, report: x.report || '', openAt: x.openAt ? Date.parse(x.openAt) : 0, by: myName, updatedAt: Date.now() }); nb++;
+    }
+    await loadAll(); msg('นำเข้าแล้ว: ' + [nr && `รายชื่อ ${nr} ห้อง`, ne && `ชุดข้อสอบ ${ne} ชุด`, nb && `ชุดข้อสอบกลาง ${nb} ชุด`].filter(Boolean).join(' · '), 4000);
   } catch (err) { console.error(err); msg('อ่านไฟล์ไม่สำเร็จ'); }
-});
+}));

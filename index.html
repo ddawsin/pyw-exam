@@ -200,6 +200,10 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;g
   <label class="lbl" for="exSel">ชุดข้อสอบที่จะตรวจ</label><select id="exSel"></select>
   <p class="mute hide" id="noEx" style="margin:8px 0 0">ยังไม่มีชุดข้อสอบ ไปที่แท็บ <b>ชุดข้อสอบ</b> เพื่อสร้างและใส่เฉลยก่อน</p>
  </div>
+ <div class="card hide" id="bankBox">
+  <h2 style="margin-bottom:2px">ชุดข้อสอบกลาง</h2><p class="mute" style="margin:0 0 10px">งานวัดผลใส่เฉลยไว้ให้แล้ว แตะชั้นที่คุมสอบ แล้วเปิดกล้องตรวจได้เลย</p>
+  <div id="bankList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px"></div>
+ </div>
  <button id="bCam" class="go"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="4"/></svg>เปิดกล้องตรวจอัตโนมัติ</button>
  <div class="sub">
   <label>เลือกรูปจากคลัง<input id="fGal" type="file" accept="image/*" multiple></label>
@@ -287,6 +291,8 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;g
    <div class="row"><button id="kCam">สแกนกระดาษเฉลยด้วยกล้อง</button><label class="ghost" style="display:inline-flex;align-items:center;min-height:44px;border:1.5px solid var(--line);border-radius:12px;padding:0 14px;color:var(--navy2);font-weight:600;cursor:pointer">เลือกรูป<input id="kScan" type="file" accept="image/*" style="position:absolute;opacity:0;width:1px;height:1px"></label></div></div>
   <div class="kgrid" id="kGrid"></div>
   <div class="row" style="margin-top:16px"><button id="kSave" class="grow">บันทึกชุดข้อสอบ</button><button id="kDel" class="ghost" style="color:var(--red)">ลบชุดนี้</button></div>
+  <p id="kBankNote" class="mute hide" style="margin:10px 0 0">ชุดนี้มาจากชุดข้อสอบกลาง เฉลยแก้ได้ที่งานวัดผลเท่านั้น</p>
+  <div id="kShareBox" class="hide" style="margin-top:10px"><button id="kShare" class="ghost" style="width:100%">แชร์เป็นชุดข้อสอบกลาง ให้ครูทุกคนเลือกใช้</button></div>
   <div id="kDelBox" class="confirm hide"><p id="kDelTxt" style="margin:0 0 10px"></p><div class="row"><button id="kDelYes" class="red">ยืนยันลบ</button><button id="kDelNo" class="ghost">ยกเลิก</button></div></div>
  </div>
 </section>
@@ -299,6 +305,16 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;g
   <div class="scroll" style="margin-top:10px"><table id="aTbl"></table></div>
   <div class="row" style="margin-top:12px"><button id="aXls" class="grow">Excel คะแนนทั้งโรงเรียน</button><button id="aShare" class="ghost grow">แชร์ไฟล์</button></div>
   <p class="mute" style="margin:8px 0 0">ไฟล์มีแผ่นสรุปทุกวิชา และแผ่นคะแนนแยกตามชุดข้อสอบ ใช้เป็นไฟล์สำรองข้อมูลได้ด้วย</p>
+ </div>
+ <div class="card">
+  <h2>ชุดข้อสอบกลาง</h2>
+  <p class="mute" style="margin:0 0 10px">ใส่เฉลยครั้งเดียว ครูทุกคนแตะใช้ได้ ใช้กับการคัดกรองอ่าน-เขียนหรือข้อสอบที่หลายคนช่วยกันตรวจ</p>
+  <div class="lst" id="bList"></div>
+  <div class="row" style="margin-top:12px">
+   <label class="grow" style="display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:12px;background:var(--navy2);color:#fff;font-weight:600;cursor:pointer">นำเข้าไฟล์เฉลย (.json)<input id="bFile" type="file" accept=".json,application/json" style="position:absolute;opacity:0;width:1px;height:1px"></label>
+   <a class="grow" href="sheet.html" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;min-height:44px;border:1.5px solid var(--line);border-radius:12px;font-weight:600;text-decoration:none">สร้างกระดาษคำตอบมีโจทย์</a>
+  </div>
+  <button id="bRep" class="ghost hide" style="width:100%;margin-top:10px">สรุปผลคัดกรองอ่าน-เขียน (Excel)</button>
  </div>
  <div class="card">
   <h2>ครูในระบบ</h2>
@@ -346,6 +362,6 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;g
 <script src="tpl.js?v=15"></script>
 <script src="sgsbm.js?v=13"></script>
 <script src="omr.js?v=15"></script>
-<script type="module" src="app.js?v=16"></script>
+<script type="module" src="app.js?v=17"></script>
 </body>
 </html>

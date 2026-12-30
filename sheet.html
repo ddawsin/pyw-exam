@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>สร้างกระดาษคำตอบมีโจทย์ข้อเขียน</title>
+<link rel="icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+@page{size:297mm 210mm;margin:0}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Sarabun",sans-serif;color:#000;background:#e9edf5}
+#ui{max-width:760px;margin:0 auto;padding:16px;font-size:16px;line-height:1.5}
+#ui h1{font-size:20px;margin:0 0 4px}#ui p{margin:0 0 10px;color:#444}
+#ui label{display:block;margin:10px 0 2px;font-weight:600}
+#ui input[type=text],#ui input[type=number],#ui textarea{width:100%;font:inherit;padding:9px 12px;border:1.5px solid #c9d1e2;border-radius:10px;background:#fff}
+#ui textarea{min-height:92px}
+#ui .g{display:flex;flex-wrap:wrap;gap:8px}#ui .g label{margin:0;font-weight:500;border:1.5px solid #c9d1e2;border-radius:99px;padding:6px 12px;background:#fff}
+#ui .f{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 12px}
+#ui button{font:inherit;font-weight:700;width:100%;min-height:50px;margin-top:16px;border:0;border-radius:12px;background:#16306b;color:#fff}
+#out{overflow-x:auto}
+.page{position:relative;width:297mm;height:209.5mm;background:#fff;margin:0 auto 8mm;overflow:hidden;break-after:page}
+.page:last-child{break-after:auto}
+.page svg.l{position:absolute;left:0;top:0;width:148mm;height:209.5mm}
+.r{position:absolute;left:157mm;right:9mm;top:9mm;bottom:9mm;display:flex;flex-direction:column}
+.cut{position:absolute;left:148.5mm;top:8mm;bottom:8mm;border-left:.25mm solid #bbb}
+.r h2{font-size:13pt;margin:0;line-height:1.3}
+.pr{border:.5mm solid #000;border-radius:1.5mm;padding:1.6mm 3mm;font-size:12pt;line-height:1.45;margin-top:1.4mm;white-space:pre-line}
+.tl{display:flex;align-items:flex-end;gap:2mm;font-weight:700;font-size:12.5pt;height:10.5mm;line-height:1}
+.tl i{flex:1;border-bottom:.5mm solid #000}
+.ln{flex:1;display:flex;flex-direction:column}
+.ln div{flex:1;border-bottom:.5mm solid #000;position:relative}
+.ln span{position:absolute;left:-5mm;bottom:.2mm;font-size:7.5pt;width:4mm;text-align:right}
+table{border-collapse:collapse;width:100%;margin-top:3mm;font-size:9pt;text-align:center;table-layout:fixed}
+td{border:.35mm solid #000;padding:.4mm;line-height:1.25}tr.b td{height:7mm;vertical-align:bottom;text-align:right;padding-right:1.4mm;font-size:8.5pt}
+@media print{body{background:#fff}#ui{display:none}#out{overflow:visible}.page{margin:0}}
+</style>
+</head>
+<body>
+<div id="ui">
+ <h1>สร้างกระดาษคำตอบมีโจทย์ข้อเขียน</h1>
+ <p>A4 แนวนอน ซ้ายข้อกา ขวาข้อเขียน สแกนด้วยแอปได้เหมือนแบบ A4 เดิม (เลือกแบบกระดาษ "A5 / A4 แนวนอน")</p>
+ <label for="t">ชื่อการสอบ</label><input id="t" type="text" placeholder="เช่น การคัดกรองความสามารถในการอ่านและการเขียน 1/2570">
+ <label>ระดับชั้น (ชั้นละ 1 หน้า)</label><div class="g" id="g"></div>
+ <div class="f">
+  <div><label for="n">จำนวนข้อกา (ไม่เกิน 20)</label><input id="n" type="number" min="1" max="20" value="20"></div>
+  <div><label for="ln">จำนวนบรรทัดให้เขียน</label><input id="ln" type="number" min="5" max="18" value="15"></div>
+  <div><label for="d">วันที่สอบ (เว้นว่างได้)</label><input id="d" type="text"></div>
+ </div>
+ <label for="p">โจทย์ข้อเขียน</label><textarea id="p" placeholder="พิมพ์โจทย์ที่จะให้อยู่บนกระดาษคำตอบ"></textarea>
+ <label><input id="tl" type="checkbox" checked> มีบรรทัด "ชื่อเรื่อง"</label>
+ <label for="rb">ช่องคะแนนข้อเขียน (หัวข้อ:คะแนนเต็ม คั่นด้วยจุลภาค)</label><input id="rb" type="text" value="ชื่อเรื่อง:5, เนื้อหา:15, การใช้ภาษา:4, ความเรียบร้อย:3, สะกดคำ:5">
+ <button id="go">พิมพ์ / บันทึกเป็น PDF</button>
+</div>
+<div id="out"></div>
+<script src="tpl.js"></script>
+<script>
+const $=s=>document.querySelector(s),T=window.TPL,esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tx=(x,y,s,o={})=>`<text x="${x}" y="${y}" font-size="${o.s||3.4}" font-weight="${o.w||400}" text-anchor="${o.a||'start'}" fill="${o.c||'#000'}">${esc(s)}</text>`;
+const box=(x,y,w,h,l,v)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fff" stroke="#000" stroke-width=".35"/>${tx(x+1.2,y+2.9,l,{s:2.5,c:'#333'})}${v?tx(x+(w>40?17:1.4+l.length*1.45),y+5.7,v,{s:3.7,w:600}):''}`;
+const bub=(x,y,t)=>`<circle cx="${x}" cy="${y}" r="${T.r}" fill="#fff" stroke="#000" stroke-width=".4"/><text x="${x}" y="${y+.9}" font-size="2.4" text-anchor="middle" fill="#999">${t}</text>`;
+function left(c){
+  const m=T.marker/2;let s=T.markers.map(([x,y])=>`<rect x="${x-m}" y="${y-m}" width="${T.marker}" height="${T.marker}"/>`).join('');
+  const b=T.bar;s+=`<rect x="${b[0]}" y="${b[1]}" width="${b[2]-b[0]}" height="${b[3]-b[1]}"/>`;
+  s+=`<image href="icon-192.png" x="15" y="14.4" width="10.5" height="10.5"/>`+tx(28,18.6,'กระดาษคำตอบ โรงเรียนปัญญาวุธ',{s:4.7,w:700})+tx(28,23.6,c.title,{s:3.35,w:600});
+  s+=box(15,28,77,7.2,'ชื่อ - สกุล')+box(94,28,22,7.2,'ชั้น ม.',c.grade?c.grade+' /':'')+box(118,28,15,7.2,'เลขที่');
+  s+=box(15,37,77,7.2,'รายวิชา',c.subject||'')+box(94,37,39,7.2,'วันที่สอบ',c.date||'');
+  s+=tx(15,49.8,`ฉบับที่ 1 การอ่าน (${c.n} ข้อ)`.replace('ฉบับที่ 1 การอ่าน',c.part1||'ตอนที่ 1 ข้อกา'),{s:3.9,w:700})+tx(15,54.6,'ใช้ดินสอ 2B ระบายให้เต็มวง',{s:3.1});
+  for(let i=0;i<c.n;i++){const q=T.q[i],y=q[0][1];s+=tx(22,y+1.2,i+1,{s:3.5,w:700,a:'end'});q.forEach((p,k)=>s+=bub(p[0],p[1],'กขคง'[k]));if(i%5===4&&i<c.n-1)s+=`<line x1="16" x2="47.5" y1="${y+3.25}" y2="${y+3.25}" stroke="#000" stroke-width=".25"/>`;}
+  // how-to panel in the unused second column
+  s+=`<rect x="53" y="57" width="33" height="60" rx="1.5" fill="#fff" stroke="#000" stroke-width=".35"/>`+tx(69.5,62.5,'วิธีระบาย',{s:3.7,w:700,a:'middle'});
+  const cy=70;s+=tx(56,cy+1.1,'ถูก',{s:3.3,w:700})+`<circle cx="68" cy="${cy}" r="2.3"/>`;
+  const wy=78.5;s+=tx(56,wy+1.1,'ผิด',{s:3.3,w:700});[[68,'M66.4 78.6l1.2 1.3 2.2-2.8'],[74.5,'M73 77l3 3m0-3l-3 3']].forEach(([x,d])=>s+=`<circle cx="${x}" cy="${wy}" r="2.3" fill="#fff" stroke="#000" stroke-width=".35"/><path d="${d}" fill="none" stroke="#000" stroke-width=".45"/>`);
+  s+=`<circle cx="81" cy="${wy}" r="2.3" fill="#fff" stroke="#000" stroke-width=".35"/><path d="M81 76.2a2.3 2.3 0 0 1 0 4.6z"/>`;
+  ['1. เขียนเลขประจำตัว','    5 หลัก แล้วระบาย','    ให้ตรงทุกหลัก','2. ข้อละ 1 คำตอบ','3. ถ้าเปลี่ยนคำตอบ','    ให้ลบให้สะอาด'].forEach((t,i)=>s+=`<text x="${t[0]===' '?58.6:55.4}" y="${88+i*4.9}" font-size="3.05">${esc(t.trim())}</text>`);
+  s+=tx(111.5,50,'เลขประจำตัวนักเรียน',{s:3.8,w:700,a:'middle'})+`<rect x="94.5" y="53.3" width="34" height="72.3" fill="none" stroke="#000" stroke-width=".3"/>`;
+  T.id.forEach((col,j)=>{s+=`<rect x="${col[0][0]-3.05}" y="54.5" width="6.1" height="7" fill="#fff" stroke="#000" stroke-width=".35"/>`;col.forEach((p,k)=>{if(!j)s+=tx(93,p[1]+1.2,k,{s:3.3,w:700,a:'end'});s+=bub(p[0],p[1],k);});});
+  s+=`<rect x="94.5" y="131" width="38.5" height="42" fill="#fff" stroke="#000" stroke-width=".35"/>`+tx(97,137,'สำหรับครู',{s:3.6,w:700});
+  [[c.lab1||'ข้อกา',c.n],[c.lab2||'ข้อเขียน',c.full2],['รวม',c.full2?c.n+c.full2:'']].forEach(([a,f],i)=>{const y=146+i*10;s+=tx(97,y,a,{s:3.4,w:600})+`<line x1="112" x2="122.5" y1="${y+.8}" y2="${y+.8}" stroke="#000" stroke-width=".35"/>`+(f?tx(124,y,'/ '+f,{s:3.4}):'');});
+  s+=tx(113.7,181,'ข้อเขียนอยู่ครึ่งหน้าด้านขวา',{s:3,a:'middle'})+tx(74,196,'ห้ามขีดเขียนหรือพับบริเวณสี่เหลี่ยมสีดำทั้ง 4 มุม',{s:2.8,a:'middle',c:'#333'});
+  return `<svg class="l" viewBox="0 0 148 209.5">${s}</svg>`;
+}
+function right(c){
+  const R=c.rubric||[],sum=R.reduce((a,r)=>a+r[1],0);
+  return `<div class="cut"></div><div class="r"><h2>${esc(c.part2||'ตอนที่ 2 ข้อเขียน')}${sum?` (${sum} คะแนน)`:''}</h2><div class="pr">${c.promptHtml||esc(c.prompt)}</div>${c.titleLine?'<div class="tl">ชื่อเรื่อง<i></i></div>':''}<div class="ln" style="padding-left:5mm">${Array.from({length:c.lines},(_,i)=>`<div><span>${i+1}</span></div>`).join('')}</div>${R.length?`<table><tr>${R.map(r=>`<td>${esc(r[0])}</td>`).join('')}<td><b>รวม</b></td><td>ผู้ตรวจ</td></tr><tr class="b">${R.map(r=>`<td>/ ${r[1]}</td>`).join('')}<td><b>/ ${sum}</b></td><td></td></tr></table>`:''}</div>`;
+}
+window.renderSheets=list=>{$('#out').innerHTML=list.map(c=>`<div class="page">${left({...c,full2:(c.rubric||[]).reduce((a,r)=>a+r[1],0)})}${right(c)}</div>`).join('');};
+$('#g').innerHTML=[1,2,3,4,5,6].map(g=>`<label><input type="checkbox" value="${g}" checked> ม.${g}</label>`).join('');
+function fromForm(){
+  const rubric=$('#rb').value.split(',').map(s=>s.split(':')).filter(a=>a[0].trim()&&+a[1]>0).map(a=>[a[0].trim(),+a[1]]);
+  const clamp=(v,a,b)=>Math.min(b,Math.max(a,+v||a));
+  renderSheets([...document.querySelectorAll('#g input:checked')].map(i=>({title:$('#t').value,grade:i.value,n:clamp($('#n').value,1,20),lines:clamp($('#ln').value,5,18),date:$('#d').value,prompt:$('#p').value,titleLine:$('#tl').checked,rubric})));
+}
+$('#ui').addEventListener('input',fromForm);fromForm();
+$('#go').addEventListener('click',()=>window.print());
+</script>
+</body></html>
