@@ -110,6 +110,21 @@ h3{font-size:16px;margin:14px 0 8px}
 #camTorch.on{background:#ffd400;color:#000}
 .qi.on{border-color:var(--navy2);box-shadow:0 0 0 2px var(--navy2) inset}
 #cam.flash::after{content:"";position:absolute;inset:0;border:10px solid #14b85a;z-index:3;pointer-events:none}
+/* shared sets */
+#bankList{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.bk{padding:6px 14px;text-align:left;line-height:1.35}.bk span{display:block;font-size:13px;font-weight:500}
+#bankWait div{margin-top:8px}
+.seg{display:flex;background:var(--soft);border-radius:12px;padding:3px;flex:none}
+.seg button{background:transparent;color:var(--mute);min-height:40px;padding:0 13px;border-radius:9px;font-size:14.5px;white-space:nowrap}
+.seg button.on{color:#fff;background:var(--navy2)}.seg button.on.off{background:var(--mute)}.seg button.on.open{background:var(--ok)}
+.bset{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.bh{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}.bh .mute{display:block}.bh .seg{flex:1 1 240px}.bh .seg button{flex:1}
+.bset summary::after{content:' ▾'}.bset details[open] summary::after{content:' ▴'}.bset summary{list-style:none;cursor:pointer;color:var(--navy2);font-weight:600;font-size:15px;padding:10px 0 2px;min-height:40px}
+.br{border-top:1px solid var(--line);padding:10px 0;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between}
+.bl{flex:1 1 110px}.bl span{display:block;font-size:13.5px;line-height:1.35}
+.bx{flex:1 0 100%;display:flex;gap:10px;margin-left:-6px}
+.bp{flex:1 0 100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;background:var(--bg);border-radius:12px;padding:12px}
+.bp label{font-size:14px;color:var(--mute)}.bset summary::-webkit-details-marker{display:none}.bp input{display:block;width:100%;min-width:0;-webkit-appearance:none;appearance:none;text-align:left;min-height:44px;border:1.5px solid var(--line);border-radius:12px;padding:0 10px;background:var(--card);color:var(--ink)}
 /* results */
 table{width:100%;border-collapse:collapse;font-size:14.5px}
 #resTbl{min-width:480px}
@@ -222,8 +237,9 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;g
   <p class="mute hide" id="noEx" style="margin:8px 0 0">ยังไม่มีชุดข้อสอบ ไปที่แท็บ <b>ชุดข้อสอบ</b> เพื่อสร้างและใส่เฉลยก่อน</p>
  </div>
  <div class="card hide" id="bankBox">
-  <h2 style="margin-bottom:2px">ชุดข้อสอบกลาง</h2><p class="mute" style="margin:0 0 10px">งานวัดผลใส่เฉลยไว้ให้แล้ว แตะชั้นที่คุมสอบ แล้วเปิดกล้องตรวจได้เลย</p>
-  <div id="bankList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px"></div>
+  <h2 style="margin-bottom:2px">ชุดข้อสอบกลาง</h2><p class="mute" id="bankTip" style="margin:0 0 10px">งานวัดผลใส่เฉลยไว้ให้แล้ว แตะชั้นที่คุมสอบ แล้วเปิดกล้องตรวจได้เลย</p>
+  <div id="bankList"></div>
+  <div id="bankWait" class="mute"></div>
  </div>
  <button id="bCam" class="go"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="4"/></svg>เปิดกล้องตรวจอัตโนมัติ</button>
  <div class="sub">
@@ -329,8 +345,8 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;g
  </div>
  <div class="card">
   <h2>ชุดข้อสอบกลาง</h2>
-  <p class="mute" style="margin:0 0 10px">ใส่เฉลยครั้งเดียว ครูทุกคนแตะใช้ได้ ใช้กับการคัดกรองอ่าน-เขียนหรือข้อสอบที่หลายคนช่วยกันตรวจ</p>
-  <div class="lst" id="bList"></div>
+  <p class="mute" style="margin:0 0 10px"><b>เปิด</b> ครูใช้ได้ทันที · <b>ตั้งเวลา</b> เปิดเองเมื่อสอบเสร็จ · <b>ปิด</b> ครูไม่เห็น คะแนนยังอยู่</p>
+  <div id="bList"></div>
   <div class="row" style="margin-top:12px">
    <label class="grow" style="display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:12px;background:var(--navy2);color:#fff;font-weight:600;cursor:pointer">นำเข้าไฟล์เฉลย (.json)<input id="bFile" type="file" accept=".json,application/json" style="position:absolute;opacity:0;width:1px;height:1px"></label>
    <a class="grow" href="sheet.html" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;min-height:44px;border:1.5px solid var(--line);border-radius:12px;font-weight:600;text-decoration:none">สร้างกระดาษคำตอบมีโจทย์</a>
@@ -383,6 +399,6 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;g
 <script src="tpl.js?v=15"></script>
 <script src="sgsbm.js?v=13"></script>
 <script src="omr.js?v=15"></script>
-<script type="module" src="app.js?v=18"></script>
+<script type="module" src="app.js?v=19"></script>
 </body>
 </html>

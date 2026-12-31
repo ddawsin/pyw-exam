@@ -89,7 +89,7 @@ $('#bMe').addEventListener('click', () => $('#meBox').classList.toggle('hide'));
 
 /* ---------- data ---------- */
 const term = () => (cfg && cfg.term) || '';
-const exLabel = e => `${e.title || 'ชุดข้อสอบ'} · ${e.code ? e.code + ' ' : ''}${e.subject || ''} ม.${e.grade}` + (e.term && e.term !== term() ? ` (${e.term})` : '');
+const exLabel = e => (e.bankId ? `${e.title} ม.${e.grade}` : `${e.title || 'ชุดข้อสอบ'} · ${e.code ? e.code + ' ' : ''}${e.subject || ''} ม.${e.grade}`) + (e.term && e.term !== term() ? ` (${e.term})` : '');
 const exById = id => exams.find(e => e.id === id);
 let STU = {};
 function indexStudents() { STU = {}; rooms.forEach(r => (r.students || []).forEach(s => STU[s.id] = { room: r.name, roomId: r.id, grade: r.grade, no: s.no, id: s.id, name: s.name })); }
@@ -98,7 +98,7 @@ const roomsOf = ex => rooms.filter(r => +r.grade === +ex.grade && (!ex.rooms || 
 async function loadAll() {
   [rooms, exams] = await Promise.all([api.listRooms(), api.listMyExams(me.uid)]);
   // shared exam sets live beside the rosters: teachers can read them, only admins can write them
-  bank = rooms.filter(r => r.kind === 'bank').sort((a, b) => (a.grade - b.grade) || (a.title || '').localeCompare(b.title || '', 'th'));
+  setBankList(rooms);
   rooms = rooms.filter(r => r.kind !== 'bank');
   rooms.forEach(r => r.students = (r.students || []).map(s => Array.isArray(s) ? { no: s[0], id: s[1], name: s[2] } : s));
   rooms.sort((a, b) => (a.grade - b.grade) || ((a.room || 0) - (b.room || 0)) || a.name.localeCompare(b.name, 'th'));
@@ -106,47 +106,88 @@ async function loadAll() {
   indexStudents();
   await syncBank();
   fillExamSelects(); renderBank();
-  $('#hSub').textContent = `ภาคเรียน ${term()} · ${cur ? exLabel(cur) : 'ยังไม่ได้เลือกชุดข้อสอบ'}`;
   if (!loadAll.done) { loadAll.done = true; ensureResults().then(restorePending); }
   if (isAdmin) { renderRooms(); renderAllow(); renderBankAdmin(); }
 }
 async function loadResults(ex) {
   results = ex.owner === me.uid ? await api.listResults(ex.id, me.uid) : await api.listResultsAdmin(ex.id);
 }
+/* Lists stay short on purpose: this term first, shared sets only while they are open, earlier terms last. */
+const isMine = e => e.owner === me.uid, nowTerm = e => (e.term || '') === term();
+const bankOf = e => (e.bankId ? bank.find(b => b.id === e.bankId) : null);
+const usable = e => isMine(e) && (!e.bankId || (nowTerm(e) && !!bankOf(e) && bankOpen(bankOf(e))));
+const optList = (label, L) => (L.length ? `<optgroup label="${esc(label)}">${L.map(e => `<option value="${esc(e.id)}">${esc(exLabel(e))}</option>`).join('')}</optgroup>` : '');
+const hasOpt = (q, v) => [...$(q).options].some(o => o.value === v);
+let pinned = null;   // a closed set opened only to correct one saved sheet
+function fillScan() {
+  const own = exams.filter(e => isMine(e) && !e.bankId), can = e => e && (usable(e) || e.id === pinned);
+  let c = exById(LS.get('lastEx')); if (!can(c)) c = cur && exById(cur.id); if (!can(c)) c = own[0] || null;
+  cur = c;
+  $('#exSel').innerHTML = (cur && cur.bankId ? optList('ชุดข้อสอบกลาง', [cur]) : '') + optList('ภาคเรียนนี้', own.filter(nowTerm)) + optList('ภาคเรียนก่อน', own.filter(e => !nowTerm(e))) || '<option value="">— ยังไม่มีชุดข้อสอบ —</option>';
+  if (cur) $('#exSel').value = cur.id;
+  $('#noEx').classList.toggle('hide', !!cur); $('#bCam').disabled = !cur || !usable(cur);
+  $('#hSub').textContent = `ภาคเรียน ${term()} · ${cur ? exLabel(cur) : 'ยังไม่ได้เลือกชุดข้อสอบ'}`;
+}
+function pickScan(id) {
+  const before = cur && cur.id; cur = exById(id) || null; fillScan(); renderBank();
+  if ((cur && cur.id) !== before) { queue = []; active = null; $('#review').classList.add('hide'); renderQueue(); restorePending(); }
+}
 function fillExamSelects() {
-  const last = LS.get('lastEx');
-  const opts = exams.map(e => `<option value="${esc(e.id)}">${esc(exLabel(e))}</option>`).join('');
-  ['#exSel', '#resEx'].forEach(s => { $(s).innerHTML = opts || '<option value="">— ยังไม่มีชุดข้อสอบ —</option>'; if (last && exById(last)) $(s).value = last; });
-  $('#kEx').innerHTML = '<option value="">— สร้างชุดใหม่ —</option>' + opts;
-  $('#kEx').value = last && exById(last) ? last : '';
-  cur = exById($('#exSel').value) || null;
-  $('#noEx').classList.toggle('hide', !!exams.length);
-  $('#bCam').disabled = !cur;
+  const last = LS.get('lastEx'), own = exams.filter(e => isMine(e) && !e.bankId);
+  fillScan();
+  const shared = exams.filter(e => isMine(e) && e.bankId && nowTerm(e) && (usable(e) || (e.stat && e.stat.n)));   // closed sets stay here only if they hold scores
+  $('#resEx').innerHTML = optList('ภาคเรียนนี้', own.filter(nowTerm)) + optList('ชุดข้อสอบกลาง', shared) + optList('ภาคเรียนก่อน', exams.filter(e => isMine(e) && !nowTerm(e) && (!e.bankId || (e.stat && e.stat.n)))) + optList('ของครูท่านอื่น', exams.filter(e => !isMine(e))) || '<option value="">— ยังไม่มีชุดข้อสอบ —</option>';
+  if (last && hasOpt('#resEx', last)) $('#resEx').value = last;
+  $('#kEx').innerHTML = '<option value="">— สร้างชุดใหม่ —</option>' + optList('ภาคเรียนนี้', own.filter(nowTerm)) + optList('ภาคเรียนก่อน', own.filter(e => !nowTerm(e)));
+  $('#kEx').value = last && hasOpt('#kEx', last) ? last : '';
   bankEdit = null; loadKeyForm();
 }
 ['#exSel', '#resEx', '#kEx'].forEach(s => $(s).addEventListener('change', e => {
-  const v = e.target.value;
-  if (v) { LS.set('lastEx', v); ['#exSel', '#resEx', '#kEx'].forEach(t => { if (exById(v)) $(t).value = v; }); cur = exById(v); }
+  const v = e.target.value, ex = exById(v); pinned = null;
+  if (ex) {
+    if (isMine(ex)) LS.set('lastEx', v);
+    ['#resEx', '#kEx'].forEach(t => { if (t !== s && hasOpt(t, v)) $(t).value = v; });
+    if (usable(ex)) pickScan(v);
+  }
   bankEdit = null; loadKeyForm();
-  $('#hSub').textContent = `ภาคเรียน ${term()} · ${cur ? exLabel(cur) : ''}`;
-  if (s === '#exSel') { queue = []; active = null; $('#review').classList.add('hide'); renderQueue(); restorePending(); }
   if (!$('#tRes').classList.contains('hide')) renderRes();
 }));
 
 /* ---------- shared exam sets (ชุดข้อสอบกลาง): the admin prepares the key once, every teacher taps to use it ---------- */
+// mode: 'off' hidden from teachers · 'auto' opens (and may close) by itself · 'open' usable now
+const setBankList = all => { bank = all.filter(r => r.kind === 'bank').sort((a, b) => (a.grade - b.grade) || (a.title || '').localeCompare(b.title || '', 'th')); };
 const bankNow = () => bank.filter(b => b.term === term());
-const bankOpen = b => !b.openAt || Date.now() >= b.openAt;
+const bankMode = b => b.mode || (b.openAt ? 'auto' : 'open');
+const bankState = b => { const m = bankMode(b), t = Date.now(); return m !== 'auto' ? m : !b.openAt ? 'off' : t < b.openAt ? 'wait' : b.closeAt && t >= b.closeAt ? 'off' : 'open'; };
+const bankOpen = b => bankState(b) === 'open';
 const bankName = b => `${b.title} ม.${b.grade}`;
-const when = t => new Date(t).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }) + ' น.';
+const when = t => new Date(t).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }).replace(/ (?=\d+:)/, '\u00a0') + '\u00a0น.';
 const fromBank = b => ({ title: b.title, subject: b.subject, code: b.code || '', grade: b.grade, n: b.n, pts: b.pts, essayMax: b.essayMax || 0, key: b.key.slice(), sheet: b.sheet || 'std', ch: b.ch || 4, bankId: b.id, bankAt: b.updatedAt });
 const myCopy = b => exams.find(e => e.bankId === b.id && e.owner === me.uid);
 function renderBank() {
-  const L = bankNow(); $('#bankBox').classList.toggle('hide', !L.length);
-  if (!exams.length) $('#noEx').innerHTML = L.length ? 'แตะชั้นที่คุมสอบในช่อง <b>ชุดข้อสอบกลาง</b> ด้านล่าง' : 'ยังไม่มีชุดข้อสอบ ไปที่แท็บ <b>ชุดข้อสอบ</b> เพื่อสร้างและใส่เฉลยก่อน';
-  $('#bankList').innerHTML = L.map(b => { const mine = myCopy(b), on = cur && mine && cur.id === mine.id, open = bankOpen(b);
-    return `<button class="${on ? '' : 'ghost'} bk" data-id="${esc(b.id)}" ${open ? '' : 'disabled'} style="min-height:48px;padding:4px 14px;text-align:left;line-height:1.3">ม.${b.grade} ${on ? '✓' : ''}<br><span style="font-size:13px;font-weight:500">${esc(b.title)}${open ? '' : '<br>เปิดใช้ ' + when(b.openAt)}</span></button>`; }).join('');
+  const L = bankNow(), on = L.filter(bankOpen), wait = {};
+  L.filter(b => bankState(b) === 'wait').forEach(b => { const k = b.title + '|' + b.openAt; (wait[k] = wait[k] || []).push(b); });
+  const W = Object.values(wait).sort((a, b) => a[0].openAt - b[0].openAt);
+  $('#bankBox').classList.toggle('hide', !on.length && !W.length); $('#bankTip').classList.toggle('hide', !on.length); $('#bankList').classList.toggle('hide', !on.length);
+  if (!cur) $('#noEx').innerHTML = on.length ? 'แตะชั้นที่คุมสอบในช่อง <b>ชุดข้อสอบกลาง</b> ด้านล่าง' : 'ยังไม่มีชุดข้อสอบ ไปที่แท็บ <b>ชุดข้อสอบ</b> เพื่อสร้างและใส่เฉลยก่อน';
+  $('#bankList').innerHTML = on.map(b => { const mine = myCopy(b), sel = cur && mine && cur.id === mine.id;
+    return `<button class="${sel ? '' : 'ghost'} bk" data-id="${esc(b.id)}" aria-pressed="${!!sel}">ม.${b.grade} ${sel ? '✓' : ''}<span>${esc(b.title)}</span></button>`; }).join('');
+  $('#bankWait').innerHTML = W.map(g => `<div>${esc(g[0].title)} ${g.map(b => 'ม.' + b.grade).join(', ')} · เปิดใช้ ${when(g[0].openAt)}</div>`).join('');
+  renderBank.sig = L.map(bankState).join();
 }
-setInterval(() => { if (bank.some(x => x.openAt) && $('#bankList .bk:disabled')) renderBank(); }, 20000);   // unlock on time without a reload
+// open and close on time, and pick up the admin's changes when a teacher comes back to the page; never interrupts a scan in progress
+const idle = () => $('#cam').classList.contains('hide') && !active && !queue.some(q => !q.done);
+function bankTick() {
+  if (!me || !loadAll.done || !idle() || renderBank.sig === bankNow().map(bankState).join()) return;
+  pickScan(cur && cur.id); if (isAdmin && !bankPanel) renderBankAdmin();
+}
+setInterval(bankTick, 15000);
+let bankSeen = Date.now();
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !me || !loadAll.done || Date.now() - bankSeen < 60000 || !idle()) return;
+  bankSeen = Date.now();
+  try { setBankList(await api.listRooms()); renderBank.sig = null; bankTick(); } catch (e) { }
+});
 $('#bankList').addEventListener('click', async e => {
   const el = e.target.closest('.bk'), b = el && bank.find(x => x.id === el.dataset.id); if (!b || !bankOpen(b)) return;
   let ex = myCopy(b);
@@ -156,9 +197,7 @@ $('#bankList').addEventListener('click', async e => {
     try { await api.putExam(id, rec); } catch (err) { console.error(err); el.disabled = false; msg('เปิดชุดข้อสอบกลางไม่สำเร็จ ตรวจอินเทอร์เน็ต', 4000); return; }
     ex = { id, ...rec }; exams.push(ex);
   }
-  LS.set('lastEx', ex.id); queue = []; active = null; $('#review').classList.add('hide');
-  fillExamSelects(); renderBank(); renderQueue(); restorePending();
-  $('#hSub').textContent = `ภาคเรียน ${term()} · ${exLabel(cur)}`;
+  LS.set('lastEx', ex.id); pinned = null; pickScan(ex.id); fillExamSelects();
   msg(`พร้อมตรวจ ${bankName(b)} · เฉลยใส่ให้แล้ว กดเปิดกล้องได้เลย`, 4000);
 });
 // when the admin corrects a shared key, every copy follows and saved sheets are scored again
@@ -640,8 +679,8 @@ $('#resTbl').addEventListener('click', async e => {
   const ed = e.target.closest('.redit');
   if (ed) {
     const r = results.find(x => x.id === ed.dataset.rid), ex = r && exById(r.examId); if (!ex) return;
-    LS.set('lastEx', ex.id); ['#exSel', '#resEx', '#kEx'].forEach(t => $(t).value = ex.id);
-    if (!cur || cur.id !== ex.id) { cur = ex; queue = []; active = null; bankEdit = null; loadKeyForm(); }
+    LS.set('lastEx', ex.id); pinned = ex.id; bankEdit = null; $('#kEx').value = hasOpt('#kEx', ex.id) ? ex.id : ''; loadKeyForm();
+    if (!cur || cur.id !== ex.id) pickScan(ex.id);
     ensureResults.for = ex.id;
     const it = { r: { ok: true }, ans: r.ans.slice(), sid: r.sid, essay: r.essay, done: true, st: 'กำลังแก้ไข' };
     queue.push(it); $$('nav button')[0].click(); openItem(it); return;
@@ -838,8 +877,8 @@ $('#kShare').addEventListener('click', async () => {
   const ex = exById($('#kEx').value); if (!ex || !isAdmin) return;
   const id = 'bank_' + ex.id, old = bank.find(b => b.id === id);
   try {
-    await api.putRoom(id, { kind: 'bank', name: 'ชุดข้อสอบกลาง', students: [], title: ex.title, subject: ex.subject, code: ex.code || '', grade: ex.grade, term: ex.term, n: ex.n, pts: ex.pts, essayMax: ex.essayMax || 0, key: ex.key.slice(), sheet: ex.sheet || 'std', ch: ex.ch || 4, report: (old && old.report) || '', openAt: (old && old.openAt) || 0, by: myName, updatedAt: Date.now() });
-    await loadAll(); msg('ครูทุกคนเลือกชุดนี้ได้แล้วในหน้า "ตรวจ"', 4000);
+    await api.putRoom(id, { kind: 'bank', name: 'ชุดข้อสอบกลาง', students: [], title: ex.title, subject: ex.subject, code: ex.code || '', grade: ex.grade, term: ex.term, n: ex.n, pts: ex.pts, essayMax: ex.essayMax || 0, key: ex.key.slice(), sheet: ex.sheet || 'std', ch: ex.ch || 4, report: (old && old.report) || '', mode: old ? bankMode(old) : 'open', openAt: (old && old.openAt) || 0, closeAt: (old && old.closeAt) || 0, by: myName, updatedAt: Date.now() });
+    await loadAll(); msg(old && !bankOpen(bank.find(b => b.id === id)) ? 'อัปเดตแล้ว ชุดนี้ยังปิดอยู่ เปิดได้ที่แท็บผู้ดูแล' : 'ครูทุกคนเลือกชุดนี้ได้แล้วในหน้า "ตรวจ"', 4000);
   } catch (e) { console.error(e); msg('แชร์ไม่สำเร็จ'); }
 });
 let delIds = [];
@@ -876,7 +915,7 @@ async function renderAdmin() {
 $('#aTermSel').addEventListener('change', renderDash);
 $('#aRefresh').addEventListener('click', renderAdmin);
 function renderDash() {
-  const T = $('#aTermSel').value, list = allEx.filter(e => (e.term || '') === T);
+  const T = $('#aTermSel').value, list = allEx.filter(e => (e.term || '') === T && (!e.bankId || (e.stat && e.stat.n) || (bankOf(e) && nowTerm(e) && bankOpen(bankOf(e)))));   // untouched copies of closed sets are noise
   const teachers = allow.map(a => ({ name: a.name, email: a.id }));
   list.forEach(e => { if (!teachers.some(t => t.email === e.ownerEmail)) teachers.push({ name: e.ownerName, email: e.ownerEmail }); });
   const rowsHtml = teachers.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'th')).map(t => {
@@ -941,21 +980,59 @@ $('#aXls').addEventListener('click', () => schoolExport(false));
 $('#aShare').addEventListener('click', () => schoolExport(true));
 
 /* shared sets: admin list, unlock, delete, screening summary */
+let bankPanel = null;   // the set whose schedule is being edited
+const SEG = [['off', 'ปิด'], ['auto', 'ตั้งเวลา'], ['open', 'เปิด']];
+const segHtml = (attr, mode, name) => `<div class="seg" role="group" aria-label="${esc(name)}">${SEG.map(([m, t]) => `<button ${attr} data-m="${m}" class="${mode === m ? 'on ' + m : ''}" aria-pressed="${mode === m}">${t}</button>`).join('')}</div>`;
+const toLocal = t => (t ? new Date(t + 7 * 36e5).toISOString().slice(0, 16) : ''), fromLocal = v => (v ? Date.parse(v + ':00+07:00') : 0);   // always Thai time
+const stateText = b => { const s = bankState(b); return s === 'open' ? 'ครูใช้ได้อยู่' + (bankMode(b) === 'auto' && b.closeAt ? ' · ปิดเอง ' + when(b.closeAt) : '') : s === 'wait' ? 'เปิดเอง ' + when(b.openAt) : bankMode(b) === 'auto' && b.openAt ? 'ครบเวลาแล้ว ปิดอยู่' : 'ปิดอยู่ ครูไม่เห็น'; };
+// a grade opened by hand may have lost its time: borrow the one most of its set uses
+const guessAt = b => { if (b.openAt) return b.openAt; const n = {}; bankNow().filter(x => x.title === b.title && x.openAt).forEach(x => n[x.openAt] = (n[x.openAt] || 0) + 1); const k = Object.keys(n).sort((a, c) => n[c] - n[a])[0]; return k ? +k : 0; };
+const bankSets = () => { const g = {}; bankNow().forEach(b => (g[b.title] = g[b.title] || []).push(b)); return Object.values(g).sort((a, b) => a.every(x => bankState(x) === 'off') - b.every(x => bankState(x) === 'off')); };
 function renderBankAdmin() {
-  const L = bankNow();
-  $('#bList').innerHTML = L.length ? L.map(b => `<div class="it" style="flex-wrap:wrap"><div style="flex:1 1 180px"><b>${esc(bankName(b))}</b><br><span class="pill ${bankOpen(b) ? 'g' : 'o'}">${bankOpen(b) ? 'ครูใช้ได้แล้ว' : 'เปิดเอง ' + when(b.openAt)}</span></div><div class="row" style="flex:none;gap:6px">${bankOpen(b) ? '' : `<button class="ghost bNow" data-id="${esc(b.id)}" style="min-height:38px;padding:0 10px">เปิดเลย</button>`}<button class="ghost bEdit" data-id="${esc(b.id)}" style="min-height:38px;padding:0 10px">ดู/แก้เฉลย</button><button class="ghost bDel" data-id="${esc(b.id)}" style="color:var(--red);min-height:38px;padding:0 10px">ลบ</button></div></div>`).join('') : '<p class="mute" style="margin:0">ภาคเรียนนี้ยังไม่มีชุดข้อสอบกลาง</p>';
-  $('#bRep').classList.toggle('hide', !L.some(b => b.report === 'rw'));
+  const G = bankSets(), kept = new Set($$('#bList details[open]').map(d => d.dataset.t));
+  $('#bList').innerHTML = G.length ? G.map((g, i) => {
+    const c = s => g.filter(b => bankState(b) === s).length, sum = [[c('open'), 'เปิดอยู่'], [c('wait'), 'รอเวลา'], [c('off'), 'ปิด']].filter(x => x[0]).map(x => `${x[1]} ${x[0]}`).join(' · '), modes = new Set(g.map(bankMode));
+    return `<div class="bset"><div class="bh"><div><b>${esc(g[0].title)}</b><span class="mute">${sum}</span></div>${segHtml(`data-all="${i}"`, modes.size === 1 ? [...modes][0] : '', 'ทุกชั้น ' + g[0].title)}</div>
+    <details data-t="${esc(g[0].title)}" ${kept.has(g[0].title) || g.some(b => b.id === bankPanel) ? 'open' : ''}><summary>แยกทีละชั้น · ดูเฉลย</summary>${g.map(b => `<div class="br"><div class="bl"><b>ม.${b.grade}</b><span class="mute">${stateText(b)}</span></div>${segHtml(`data-one="${esc(b.id)}"`, bankMode(b), bankName(b))}${bankPanel === b.id ? `<div class="bp">
+      <label>เปิดเอง<input type="datetime-local" class="pO" value="${toLocal(guessAt(b))}"></label><label>ปิดเอง (ไม่บังคับ)<input type="datetime-local" class="pC" value="${toLocal(b.closeAt)}"></label>
+      <button class="bpS" data-id="${esc(b.id)}">บันทึกเวลา</button><button class="ghost bpX">ยกเลิก</button></div>` : ''}<div class="bx"><button class="link bEdit" data-id="${esc(b.id)}">ดู/แก้เฉลย</button><button class="link bDel" data-id="${esc(b.id)}" style="color:var(--red)">ลบ</button></div></div>`).join('')}</details></div>`;
+  }).join('') : '<p class="mute" style="margin:0">ภาคเรียนนี้ยังไม่มีชุดข้อสอบกลาง</p>';
+  $('#bRep').classList.toggle('hide', !bankNow().some(b => b.report === 'rw'));
+}
+async function saveBank(list, make, done) {
+  try {
+    await Promise.all(list.map(async b => { const v = { ...b, ...make(b) }, { id, ...rec } = v; await api.putRoom(id, rec); Object.assign(b, v); }));
+    msg(done, 3500);
+  } catch (e) { console.error(e); msg('บันทึกไม่ครบ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง', 4000); }
+  bankPanel = null; renderBankAdmin(); if (idle()) pickScan(cur && cur.id); else renderBank();
+  fillExamSelects(); renderDash();
 }
 $('#bList').addEventListener('click', async e => {
-  const el = e.target.closest('button'), b = el && bank.find(x => x.id === el.dataset.id); if (!b) return;
+  const el = e.target.closest('button'); if (!el) return;
+  if (el.dataset.all !== undefined) {
+    const g = bankSets()[+el.dataset.all], m = el.dataset.m;
+    if (m === 'auto' && g.some(b => !guessAt(b))) { bankPanel = g.find(b => !guessAt(b)).id; renderBankAdmin(); msg('ตั้งเวลาของชั้นแรกก่อน แล้วแตะ "ตั้งเวลา" ของทุกชั้นอีกครั้ง', 4000); return; }
+    $$('#bList .seg button').forEach(x => x.disabled = true);
+    await saveBank(g, b => (m === 'auto' ? { mode: m, openAt: guessAt(b) } : { mode: m }), m === 'off' ? 'ปิดทุกชั้นแล้ว ครูไม่เห็นชุดนี้ คะแนนยังอยู่ครบ' : m === 'open' ? 'เปิดทุกชั้นแล้ว' : 'ทุกชั้นเปิดเองตามเวลาแล้ว'); return;
+  }
+  if (el.dataset.one !== undefined) {
+    const b = bank.find(x => x.id === el.dataset.one), m = el.dataset.m; if (!b) return;
+    if (m === 'auto') { bankPanel = b.id; renderBankAdmin(); return; }
+    $$('#bList .seg button').forEach(x => x.disabled = true);
+    await saveBank([b], () => ({ mode: m }), m === 'off' ? `ปิด ม.${b.grade} แล้ว คะแนนยังอยู่ครบ` : `เปิด ม.${b.grade} แล้ว`); return;
+  }
+  if (el.classList.contains('bpX')) { bankPanel = null; renderBankAdmin(); return; }
+  const b = bank.find(x => x.id === el.dataset.id); if (!b) return;
+  if (el.classList.contains('bpS')) {
+    const o = fromLocal($('#bList .pO').value), c = fromLocal($('#bList .pC').value);
+    if (!o) { msg('เลือกวันและเวลาที่จะเปิด'); return; } if (c && c <= o) { msg('เวลาปิดต้องอยู่หลังเวลาเปิด'); return; }
+    el.disabled = true; await saveBank([b], () => ({ mode: 'auto', openAt: o, closeAt: c }), `ตั้งเวลา ม.${b.grade} แล้ว`); return;
+  }
   if (el.classList.contains('bEdit')) { $('nav button[data-t=tKey]').click(); $('#kEx').value = ''; bankEdit = b; loadKeyForm(); return; }
-  if (el.classList.contains('bDel') && !el.dataset.arm) { el.dataset.arm = 1; el.textContent = 'ยืนยันลบ'; el.style.background = 'var(--red)'; el.style.color = '#fff'; return; }
+  if (!el.dataset.arm) { el.dataset.arm = 1; el.textContent = 'ยืนยันลบ'; el.style.background = 'var(--red)'; el.style.color = '#fff'; return; }
   el.disabled = true;
-  try {
-    if (el.classList.contains('bDel')) { await api.delRoom(b.id); msg('ลบชุดกลางแล้ว (คะแนนที่ครูตรวจไว้ยังอยู่)', 4000); }
-    else { const { id, ...v } = b; await api.putRoom(id, { ...v, openAt: 0 }); msg('เปิดให้ครูใช้แล้ว'); }
-    await loadAll();
-  } catch (err) { console.error(err); el.disabled = false; msg('ทำรายการไม่สำเร็จ'); }
+  try { await api.delRoom(b.id); await loadAll(); msg('ลบชุดกลางแล้ว (คะแนนที่ครูตรวจไว้ยังอยู่)', 4000); }
+  catch (err) { console.error(err); el.disabled = false; msg('ลบไม่สำเร็จ'); }
 });
 // screening workbook: reading scores from every teacher's scans, blank writing columns that add up and grade themselves
 const RW = [['การตั้งชื่อเรื่อง', 5], ['เนื้อหา', 15], ['การใช้ภาษา', 4], ['ความเรียบร้อย', 3], ['การเขียนสะกดคำ', 5]];
@@ -1081,7 +1158,7 @@ $('#rTpl').addEventListener('click', () => {
     }
     for (const x of d.bank || []) {
       if (!Array.isArray(x.key) || !x.key.length || x.key.some(k => !(k >= 0 && k <= 4))) throw new Error('bad key');
-      await api.putRoom('bank_' + x.id, { kind: 'bank', name: 'ชุดข้อสอบกลาง', students: [], title: x.title, subject: x.subject, code: x.code || '', grade: x.grade, term: x.term || term(), n: x.key.length, pts: x.pts || 1, essayMax: x.essayMax || 0, key: x.key, sheet: x.sheet || 'std', ch: x.ch || 4, report: x.report || '', openAt: x.openAt ? Date.parse(x.openAt) : 0, by: myName, updatedAt: Date.now() }); nb++;
+      await api.putRoom('bank_' + x.id, { kind: 'bank', name: 'ชุดข้อสอบกลาง', students: [], title: x.title, subject: x.subject, code: x.code || '', grade: x.grade, term: x.term || term(), n: x.key.length, pts: x.pts || 1, essayMax: x.essayMax || 0, key: x.key, sheet: x.sheet || 'std', ch: x.ch || 4, report: x.report || '', mode: x.openAt ? 'auto' : 'open', openAt: x.openAt ? Date.parse(x.openAt) : 0, closeAt: x.closeAt ? Date.parse(x.closeAt) : 0, by: myName, updatedAt: Date.now() }); nb++;
     }
     await loadAll(); msg('นำเข้าแล้ว: ' + [nr && `รายชื่อ ${nr} ห้อง`, ne && `ชุดข้อสอบ ${ne} ชุด`, nb && `ชุดข้อสอบกลาง ${nb} ชุด`].filter(Boolean).join(' · '), 4000);
   } catch (err) { console.error(err); msg('อ่านไฟล์ไม่สำเร็จ'); }
